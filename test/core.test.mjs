@@ -154,3 +154,23 @@ test('voci facoltative assenti o illeggibili: resta la parte base', async () => 
   const d = derive(applyReport(emptyState(), r, NOW).state, NOW);
   assert.deepEqual([d.silent, d.pending, d.unfollowed, d.open], [null, null, null, ['vecchio', 'recente']]);
 });
+
+test('sicurezza: file costruiti per bloccare l\'app', async () => {
+  const html = t => [new File([t], 'following.html'), new File([good['followers_1.json']], 'followers_1.json')];
+  const start = performance.now();
+  await assert.rejects(readReport(html('<a '.repeat(300000))), /non contiene/);
+  await readReport(html('<a href="https://www.instagram.com/x">'.repeat(100000)));
+  assert.ok(performance.now() - start < 3000);
+  const big = Buffer.alloc(80e6, 32); big.write('[]');
+  await assert.rejects(readReport([zip({ ...good, 'followers_3.json': big, 'followers_4.json': big })]), /troppo grande/);
+  await assert.rejects(readReport([zip({ ...good, 'followers_3.json': big, 'followers_4.json': big }, 0)]), /troppo grande/);
+  const many = Object.fromEntries(Array.from({ length: 300000 }, (_, i) => ['u' + i, 1]));
+  assert.equal(derive(applyReport(emptyState(), { followers: many, following: { x: 1 } }, NOW).state, NOW).followers, 300000);
+});
+test('sicurezza: nomi e scelte ostili', async () => {
+  const bad = ['<img src=x onerror=alert(1)>', '../../x', '__proto__', '\u202Eabc'];
+  const r = await readReport([zip({ 'followers_1.json': JSON.stringify(['ok', ...bad].map(u => er(u, 1))), 'following.json': JSON.stringify([ing('buono', 1), ...bad.map(u => ing(u, 1))]) })]);
+  assert.deepEqual([Object.keys(r.followers), Object.keys(r.following)], [['ok'], ['buono']]);
+  const s = applyChoices(emptyState(), JSON.parse('{"keep":{"__proto__":{"rotto":1}},"done":{"futuro":1e300},"at":"<b>"}'), NOW).state;
+  assert.deepEqual([s.keep, s.done, {}.rotto, s.keep.rotto], [{}, {}, undefined, undefined]);
+});

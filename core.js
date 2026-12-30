@@ -1,7 +1,7 @@
 // Lettura del report e calcoli. Nessun accesso alla rete e nessun DOM.
 const has = Object.hasOwn;
-const MAX_TEXT = 150e6;
-const HANDLE = /^[A-Za-z0-9._]{1,30}$/;
+const MAX_TEXT = 150e6, MAX_INDEX = 50e6, MAX_FILES = 500;
+const HANDLE = /^(?!__proto__$)[A-Za-z0-9._]{1,30}$/;
 
 // Il formato cambia tra follower (nome in "value") e seguiti (nome in "title", link con /_u/).
 function handleOf(entry, leaf) {
@@ -34,14 +34,20 @@ export function parseDate(text) {
   return Math.floor(new Date(Number(year), month, Number(day), hour, clock ? Number(clock[2]) : 0).getTime() / 1000);
 }
 
-// Ogni account è un link al profilo; la data è nel testo che segue, prima del link successivo.
+// Ogni account è un link al profilo; la data è nel testo subito dopo. Una sola passata, senza regex che tornano indietro.
+const PROFILE = /\bhref="https?:\/\/(?:www\.)?instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})\/?(?:\?[^"]*)?"/i;
 export function parseHtml(html) {
-  const link = /<a\b[^>]*href="https?:\/\/(?:www\.)?instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})\/?(?:\?[^"]*)?"[^>]*>[\s\S]*?<\/a>/gi;
-  const found = [...html.matchAll(link)], out = {};
-  found.forEach((m, i) => {
-    const rest = html.slice(m.index + m[0].length, found[i + 1]?.index ?? html.length);
-    out[m[1].toLowerCase()] = parseDate(rest.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, ' '));
-  });
+  const out = {};
+  let name = null, text = '';
+  const flush = () => { if (name) out[name] = parseDate(text.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, ' ')); };
+  for (const part of html.split(/<a\b/i).slice(1)) {
+    const found = PROFILE.exec(part.slice(0, 1000))?.[1];
+    if (!found || !HANDLE.test(found)) continue;
+    flush();
+    const close = part.indexOf('</a>');
+    name = found.toLowerCase(); text = close < 0 ? '' : part.slice(close + 4, close + 604);
+  }
+  flush();
   return out;
 }
 
@@ -69,12 +75,17 @@ export const parseComments = json => newest(rows(json).map(x => {
 
 const parseEither = (text, name) => /\.html$/i.test(name) ? parseHtml(text) : parseList(JSON.parse(text));
 
-async function inflate(blob) {
+// Legge un file entro il limite complessivo del report, contro file costruiti apposta per esaurire la memoria.
+const tooBig = () => new Error('Questo report è troppo grande per essere letto. Richiedi solo le voci indicate nella guida.');
+async function readText(blob, packed, budget) {
+  if (!packed) {
+    if ((budget.left -= blob.size) < 0) throw tooBig();
+    return blob.text();
+  }
   if (typeof DecompressionStream === 'undefined') throw new Error('Questo browser non riesce ad aprire gli ZIP. Aggiornalo, oppure estrai lo ZIP e carica i file JSON.');
-  // Limite contro ZIP costruiti apposta per esaurire la memoria.
   const reader = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
-  for (let size = 0, r; !(r = await reader.read()).done;) {
-    if ((size += r.value.length) > MAX_TEXT) { await reader.cancel(); throw new Error('Un file del report è troppo grande per essere letto.'); }
+  for (let r; !(r = await reader.read()).done;) {
+    if ((budget.left -= r.value.length) < 0) { await reader.cancel(); throw tooBig(); }
     parts.push(r.value);
   }
   return new Blob(parts).text();
@@ -97,6 +108,7 @@ async function openZip(file) {
     size = u64(big, 40); start = u64(big, 48);
   }
   if (start + size > file.size) throw bad();
+  if (size > MAX_INDEX) throw tooBig();
   const dir = await view(start, size), entries = [];
   for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
     const nameLen = dir.getUint16(p + 28, true), extraLen = dir.getUint16(p + 30, true);
@@ -110,12 +122,12 @@ async function openZip(file) {
       if (packed === 0xffffffff) { packed = u64(dir, v); v += 8; }
       if (at === 0xffffffff) at = u64(dir, v);
     }
-    if (!name.endsWith('/')) entries.push({ name, read: async () => {
+    if (!name.endsWith('/')) entries.push({ name, read: async budget => {
       const local = await view(at, 30);
       if (local.byteLength < 30 || local.getUint32(0, true) !== 0x04034b50) throw bad();
       const from = at + 30 + local.getUint16(26, true) + local.getUint16(28, true);
       const body = file.slice(from, from + packed);
-      return method === 0 ? body.text() : inflate(body);
+      return readText(body, method !== 0, budget);
     } });
     p += 46 + nameLen + extraLen + dir.getUint16(p + 32, true);
   }
@@ -153,20 +165,27 @@ export function sectionOf(name) {
 }
 
 export async function readReport(fileList) {
-  const entries = [], sections = {};
+  const entries = [], sections = {}, budget = { left: MAX_TEXT };
+  let opened = 0;
   for (const file of fileList) {
-    if (/\.zip$/i.test(file.name)) entries.push(...await openZip(file));
-    else entries.push({ name: file.name, read: () => file.text() });
+    if (/\.zip$/i.test(file.name)) {
+      let found;
+      try { found = await openZip(file); } catch (err) { throw err.constructor === Error ? err : new Error(`${file.name}: lo ZIP sembra incompleto o danneggiato. Prova a scaricarlo di nuovo.`); }
+      for (const e of found) entries.push(e);
+    }
+    else entries.push({ name: file.name, read: b => readText(file, false, b) });
   }
   const report = {};
   for (const e of entries) {
     if (e.name.includes('/')) { const s = sectionOf(e.name); sections[s] = (sections[s] || 0) + 1; }
     for (const [key, source] of Object.entries(SOURCES)) {
       if (!source.file.test(base(e.name)) || (e.name.includes('/') && e.name.split('/').at(-2) !== source.dir)) continue;
+      if (++opened > MAX_FILES) throw tooBig();
       let list;
-      try { list = source.parse(await e.read(), e.name); } catch (err) {
-        if (source.optional && !(err instanceof RangeError)) continue;
-        throw err instanceof SyntaxError ? new Error(`Non riesco a leggere ${base(e.name)}.`) : err;
+      try { list = source.parse(await e.read(budget), e.name); } catch (err) {
+        if (budget.left < 0) throw err;
+        if (source.optional) continue;
+        throw err.constructor === Error ? err : new Error(`Non riesco a leggere ${base(e.name)}.`);
       }
       const into = report[key] ||= {};
       for (const [u, t] of Object.entries(list)) into[u] = Math.max(t, has(into, u) ? into[u] : 0);
@@ -187,7 +206,9 @@ export function applyReport(state, report, now) {
   if (next.report) next.before = { followers: next.report.followers, at: next.report.at };
   next.report = { ...report, at: now };
   // L'evento più recente nel report: il report è stato creato almeno in quel momento.
-  const madeAfter = Math.max(0, ...Object.values(report.following), ...Object.values(report.followers), ...Object.values(report.unfollowed || {}), ...Object.values(report.activity || {})) * 1000;
+  let latest = 0;
+  for (const part of [report.following, report.followers, report.unfollowed, report.activity]) for (const t of Object.values(part || {})) if (t > latest) latest = t;
+  const madeAfter = latest * 1000;
   const missed = Object.keys(next.done).filter(u => has(report.following, u) && next.done[u] < madeAfter);
   for (const u of missed) delete next.done[u];
   next.queue = []; next.opened = null;
@@ -214,12 +235,12 @@ export async function splitFiles(fileList) {
 
 export function applyChoices(state, c, now) {
   const next = structuredClone(state), report = next.report;
-  const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([u, t]) => HANDLE.test(u) && Number.isFinite(t)));
+  const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([u, t]) => HANDLE.test(u) && Number.isFinite(t) && t > 0 && t <= now));
   const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
   for (const k of ['keep', 'skip', 'done']) next[k] = { ...clean(c[k]), ...next[k] };
   if (whole(c.goal, 0, 7500)) next.goal = c.goal;
   if (whole(c.limit, 1, 100)) next.limit = c.limit;
-  if (Array.isArray(c.followers)) next.before = { followers: Object.fromEntries(c.followers.filter(u => typeof u === 'string' && HANDLE.test(u)).map(u => [u, 0])), at: Number(c.at) || now };
+  if (Array.isArray(c.followers)) next.before = { followers: Object.fromEntries(c.followers.filter(u => typeof u === 'string' && HANDLE.test(u)).map(u => [u, 0])), at: c.at > 0 && c.at <= now ? c.at : now };
   if (!report) return { state: next, missed: [] };
   next.report = null;
   return applyReport(next, report, report.at);
