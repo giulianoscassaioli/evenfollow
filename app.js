@@ -63,9 +63,9 @@ const guide = () => h('section', { class: 'card' },
   h('ol', { class: 'steps' },
     h('li', {}, 'Apri la pagina di esportazione e scegli “Crea esportazione”, poi il tuo profilo Instagram.'),
     h('li', {}, 'Scegli “Esporta sul dispositivo”.'),
-    h('li', {}, 'In “Personalizza informazioni” puoi lasciare tutto. Se ti bastano i follower, scegli solo “Follower e persone/Pagine seguite”: il file arriva prima ed è più leggero.'),
+    h('li', {}, 'In “Personalizza informazioni” togli tutto e lascia solo “Follower e persone/Pagine seguite”. Così il file pesa pochi MB: quello completo può superare 1 GB.'),
     h('li', {}, 'Imposta l’intervallo su “Sempre”. Come formato vanno bene sia JSON sia HTML: JSON ha le date più precise.'),
-    h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui. Se sono più di uno, selezionali tutti insieme.')),
+    h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui.')),
   h('a', { class: 'btn wide', href: EXPORT_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Apri la pagina di Instagram'));
 
 const privacy = () => h('section', { class: 'card' }, h('h2', {}, 'Privacy'),
@@ -219,6 +219,7 @@ $('file').addEventListener('change', async e => {
     state = next; busy = false;
     if (!r) { message = { text: 'Scelte caricate. Ora carica il report di Instagram.' }; save(); render(); return; }
     if (missed.length) message = { text: `${many(missed.length, 'account che avevi segnato come tolto risulta ancora seguito: è tornato', 'account che avevi segnato come tolti risultano ancora seguiti: sono tornati')} nella lista.` };
+    if (rest.reduce((n, f) => n + f.size, 0) > 50e6) message = { text: `${message ? message.text + ' ' : ''}Questo report è molto pesante. La prossima volta richiedi solo follower e seguiti: pesa pochi MB.` };
     const undated = Object.values(r.following).filter(t => !t).length;
     if (undated) message = { text: `${message ? message.text + ' ' : ''}Non riesco a leggere la data di ${many(undated, 'account', 'account')}: li trovi in fondo alla lista.` };
     save(); go('oggi'); toast(rest.length ? 'Report caricato' : 'Scelte caricate');
