@@ -70,13 +70,20 @@ const brand = () => h('div', { class: 'brand' }, h('span', { class: 'mark', 'ari
 const notice = () => message && h('div', { class: `note${message.error ? ' error' : ''}`, role: message.error ? 'alert' : null }, h('p', {}, message.text));
 const upload = (text, cls = 'main wide') => h('button', { class: cls, onclick: () => $('file').click(), disabled: busy }, busy ? t.loading : text);
 
-const guide = () => h('section', { class: 'card' }, h('h2', {}, t.guide), h('ol', { class: 'steps' }, t.steps.map(s => h('li', {}, s))), external('wide', EXPORT_URL, t.openExport));
+const steps = items => h('ol', { class: 'steps' }, items.map(([title, text, settings]) => h('li', {}, h('b', {}, title), h('p', {}, text),
+  settings && h('dl', { class: 'settings' }, settings.map(([name, value, why]) => h('div', {}, h('dt', {}, name), h('dd', {}, h('b', {}, value), h('p', { class: 'mute small' }, why))))))));
+const part = (p, open, ...body) => h('details', { class: 'card', open }, h('summary', {}, h('h3', {}, p.title), h('span', { class: 'pill' }, t.stepCount(p.steps.length))), ...body);
+const guide = open => h('section', { id: 'guide' }, h('h2', {}, t.guide),
+  part(t.request, open, h('p', { class: 'mute' }, t.request.note), steps(t.request.steps), h('div', { class: 'note' }, h('p', {}, h('b', {}, t.request.extra[0])), h('p', {}, t.request.extra[1])), external('wide', EXPORT_URL, t.openExport)),
+  part(t.download, false, steps(t.download.steps), external('wide', EXPORT_URL, t.openExport)),
+  part(t.use, false, steps(t.use.steps)),
+  h('details', { class: 'card' }, h('summary', {}, h('h3', {}, t.help.title), h('span', { class: 'pill' }, String(t.help.items.length))), t.help.items.map(([q, answer]) => h('div', { class: 'answer' }, h('b', {}, q), h('p', {}, answer)))));
 const privacy = () => h('section', { class: 'card' }, h('h2', {}, t.privacy), t.privacyText.map(p => h('p', {}, p)), h('p', { class: 'mute small' }, t.independent));
 
 function welcome() {
   return [brand(), h('h1', {}, t.tagline), h('p', { class: 'mute' }, t.intro), notice(),
-    h('div', { class: 'stack' }, upload(t.load), h('button', { class: 'wide', onclick: startExample }, t.example)),
-    h('p', { class: 'mute small' }, t.promise), guide(), privacy()];
+    h('div', { class: 'stack' }, upload(t.load), h('button', { class: 'wide', onclick: () => $('guide').scrollIntoView() }, t.noReport), h('button', { class: 'quiet wide', onclick: startExample }, t.example)),
+    h('p', { class: 'mute small' }, t.promise), guide(true), privacy()];
 }
 
 const activityOf = u => {
@@ -183,7 +190,7 @@ function report() {
     h('section', { class: 'card' }, h('h2', {}, state.example ? t.exampleTitle : t.loadedOn(dateOf(state.report.at / 1000))), h('p', { class: 'mute' }, t.reportNote), upload(t.loadNew)),
     contents(),
     h('section', { class: 'card' }, number(t.goal, 'goal', 0, 7500), number(t.limit, 'limit', 1, 100), h('p', { class: 'mute small' }, t.limitNote)),
-    guide(),
+    guide(false),
     h('section', { class: 'card' }, h('h2', {}, t.data), h('p', { class: 'mute' }, t.dataNote), h('p', { class: 'mute small' }, t.countNote),
       h('div', { class: 'stack' }, h('button', { class: 'wide', onclick: saveChoices }, t.save),
         h('button', { class: 'wide', onclick: () => { clearAll(); scrollTo(0, 0); } }, t.clear))),

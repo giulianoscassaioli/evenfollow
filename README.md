@@ -27,6 +27,55 @@ It then guides you through one profile at a time, with a daily limit and a goal.
 
 The interface is in English and Italian.
 
+## How to use it
+
+*[Istruzioni in italiano](docs/guida-it.md)*
+
+### 1. Request your report from Instagram
+
+You can do this on your phone or computer. The report comes from Instagram: EvenFollow never asks for your password.
+
+1. **Open the [export page](https://accountscenter.instagram.com/info_and_permissions/dyi/)** and log in to Instagram if asked. From the Instagram app: your profile → menu at the top right → *Meta Account* (or *Accounts Center*) → *Your information and permissions* → *Export your information*.
+2. **Tap *Create export* and choose your profile.** Pick the one marked Instagram. Facebook and Threads are in the same list, and Threads may have the same name.
+3. **Choose *Export to device*.** You'll see a summary of your export. Don't start it yet.
+4. **Change three settings.** The ones already selected don't work well here:
+
+   | Setting | Choose | Why |
+   |---|---|---|
+   | Information | Only **Followers and following** | Clear every group first, one at a time, then select this item in the group about your connections. The file stays small |
+   | Date range | **All time** | It starts on the last year, which can leave people out |
+   | Format | **JSON** | It starts on HTML, which shows less in EvenFollow |
+
+5. **Tap *Start export*.** Instagram may ask for your password: type it only on Instagram.
+
+**Optional:** to find the accounts you never interact with, also select *Likes*, *Comments* and *Story interactions* in the group about your Instagram activity. The file can reach tens of MB.
+
+### 2. Download the file
+
+1. **Wait for the email.** The time depends on Instagram, which [says it can take up to 30 days](https://help.instagram.com/181231772500920).
+2. **Download it within 4 days.** Go back to the export page and look under *Available downloads*. After that the file expires and you need a new request. If there are several files, download them all.
+3. **Leave the ZIP as it is.** You don't need to open it.
+
+### 3. Use EvenFollow
+
+1. **Open [evenfollow.pages.dev](https://evenfollow.pages.dev), tap *Load the report* and choose the ZIP.** If you have several, select them all together. The file is read on your device and never sent anywhere.
+2. **Today** shows one account at a time. Tap *Open the profile*, unfollow on Instagram, then come back and tap *Removed, next*. Tap *Keep* to keep following, or *Skip* to decide later.
+3. **List** lets you search a name or select several accounts, then tap *Start*.
+4. **Discover** shows pending requests, people who follow you but you don't follow, and recent unfollows.
+5. **Save before you close.** Closing the page erases everything. Tap *Save my choices to a file*, and next time load that file together with a new report: you'll pick up where you left off and see who stopped following you.
+
+### If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| "Followers or following are missing" | Request the report again with *Followers and following* selected. If you got several ZIPs, load them all together |
+| Some people are missing | The date range was probably not *All time*. Request the report again |
+| The ZIP opened by itself and you see a folder | This can happen with Safari on a Mac. Open `connections`, then `followers_and_following`, and load `following` and all the `followers` files together |
+| The download expired | Files last 4 days. Request a new report |
+| You came back and everything is gone | That's how your data stays private. Load the report again, with your choices file if you saved one |
+
+Instagram changes its menus from time to time, so some names may differ slightly.
+
 ## Privacy by design
 
 - No server, account, cookies, analytics or third-party code.

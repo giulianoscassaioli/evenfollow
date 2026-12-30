@@ -187,8 +187,10 @@ test('privacy: leaving the page clears the data, and hostile files are read in a
 
 test('both languages have the same texts', async () => {
   const { languages } = await import('../i18n.js');
-  const shape = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, Array.isArray(o[k]) ? o[k].length : typeof o[k] === 'object' ? shape(o[k]) : typeof o[k]]));
+  const shape = o => o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map(k => [k, shape(o[k])])) : typeof o;
   assert.deepEqual(shape(languages.it), shape(languages.en));
+  // The guide quotes buttons and errors, so it must change when they do.
+  for (const [k, l] of Object.entries(languages)) for (const n of ['load', 'open', 'removed', 'keep', 'skip', 'start', 'save']) assert.ok(JSON.stringify(l.use).includes(`“${l[n]}”`), `${k}: ${n}`);
 });
 test('suggested order: no interaction first, then oldest', () => {
   const s = applyReport(emptyState(), { followers: { x: 1 }, following: { a: 1, b: 2, c: 3 }, activity: { a: 9 } }, NOW).state;
