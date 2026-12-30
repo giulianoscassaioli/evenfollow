@@ -17,6 +17,7 @@ button:active,.btn:active{transform:scale(.98)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px;margin:0 0 16px;box-shadow:var(--shadow)}
 .stack{display:grid;gap:10px}.stack+p,.bar+p{margin-top:12px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .brand{font-size:20px;font-weight:750;display:flex;gap:9px;align-items:center;margin:0 0 28px}
+.lang{margin-left:auto;font-size:15px;min-height:44px;padding:8px 0}
 .mark{display:grid;gap:4px}.mark i{display:block;height:7px;width:26px;border-radius:9px;background:var(--you)}.mark i+i{background:var(--them);width:23px}
 .balance{margin:0 0 24px}
 .bar{margin-top:12px}.bar div{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}

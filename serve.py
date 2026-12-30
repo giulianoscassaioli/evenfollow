@@ -1,17 +1,17 @@
-"""Avvia IGManager in locale su Mac, Windows e Linux, solo su questo computer."""
+"""Runs EvenFollow locally on Mac, Windows and Linux, on this computer only."""
 import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PORT = 8123
-# Si servono solo i file dell'app, e solo a chi apre proprio questo indirizzo.
-FILES = {"/", "/index.html", "/style.css", "/app.js", "/core.js", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"}
+# Serve only the app files, and only to requests for this exact address.
+FILES = {"/", "/index.html", "/style.css", "/app.js", "/core.js", "/i18n.js", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"}
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 
 
 class Handler(SimpleHTTPRequestHandler):
-    # Su Windows il tipo dei file .js può arrivare sbagliato dal registro, e il browser li blocca.
+    # On Windows the registry can give .js the wrong type, and browsers then block it.
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         ".html": "text/html; charset=utf-8",
@@ -34,7 +34,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=str(Path(__file__).parent)))
-    print(f"IGManager: http://localhost:{PORT}  (Ctrl+C per fermare)")
+    print(f"EvenFollow: http://localhost:{PORT}  (Ctrl+C to stop)")
     webbrowser.open(f"http://localhost:{PORT}")
     try:
         server.serve_forever()

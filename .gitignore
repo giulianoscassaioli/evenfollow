@@ -1,5 +1,5 @@
 .DS_Store
-# Report di Instagram: non vanno mai pubblicati
+# Instagram reports must never be published
 *.zip
 followers*.json
 followers*.html
@@ -8,4 +8,5 @@ following*.html
 connections/
 .claude/
 igmanager-scelte*.json
+evenfollow-choices*.json
 dist/

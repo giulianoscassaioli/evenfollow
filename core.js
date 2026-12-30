@@ -1,9 +1,9 @@
-// Lettura del report e calcoli. Nessun accesso alla rete e nessun DOM.
+// Report parsing and calculations. No network access and no DOM.
 const has = Object.hasOwn;
 const MAX_TEXT = 150e6, MAX_INDEX = 50e6, MAX_FILES = 500;
 const HANDLE = /^(?!__proto__$)[A-Za-z0-9._]{1,30}$/;
 
-// Il formato cambia tra follower (nome in "value") e seguiti (nome in "title", link con /_u/).
+// Followers carry the name in "value", following in "title" with a /_u/ link.
 function handleOf(entry, leaf) {
   const fromLink = /instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})\/?(?:[?#]|$)/.exec(leaf.href || '');
   return [leaf.value, entry.title, fromLink && fromLink[1]].find(n => typeof n === 'string' && HANDLE.test(n));
@@ -21,7 +21,7 @@ export function parseList(json, byTitle = false) {
   return out;
 }
 
-// Nel formato HTML le date sono testo nella lingua dell'account: qui bastano le prime lettere del mese.
+// HTML reports write dates as text in the account's language: the first letters of the month are enough.
 const MONTHS = [/^(jan|gen|ene|jän)/, /^(feb|fév|fev)/, /^(mar|mär)/, /^(apr|abr|avr)/, /^(may|mag|mai)/, /^(jun|giu|juin)/, /^(jul|lug|juil)/, /^(aug|ago|aoû)/, /^(sep|set)/, /^(oct|ott|okt|out)/, /^(nov)/, /^(dec|dic|déc|dez)/];
 export function parseDate(text) {
   const a = /(\p{L}{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/u.exec(text), b = /(\d{1,2})\.?\s+(?:de\s+)?(\p{L}{3,})\.?,?\s+(?:de\s+)?(\d{4})/u.exec(text);
@@ -34,7 +34,7 @@ export function parseDate(text) {
   return Math.floor(new Date(Number(year), month, Number(day), hour, clock ? Number(clock[2]) : 0).getTime() / 1000);
 }
 
-// Ogni account è un link al profilo; la data è nel testo subito dopo. Una sola passata, senza regex che tornano indietro.
+// Each account is a profile link followed by its date. Single pass, with no backtracking over the whole file.
 const PROFILE = /\bhref="https?:\/\/(?:www\.)?instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})\/?(?:\?[^"]*)?"/i;
 export function parseHtml(html) {
   const out = {};
@@ -51,7 +51,7 @@ export function parseHtml(html) {
   return out;
 }
 
-// Le voci più recenti usano "label_values" con etichette nella lingua dell'account: conta la posizione, non il testo.
+// Newer sections use "label_values" with labels in the account's language: position matters, not text.
 const rows = json => (Array.isArray(json) ? json : Object.values(json || {}).find(Array.isArray) || []);
 function lastHandle(fields) {
   const value = Array.isArray(fields) && fields.length >= 3 ? fields[fields.length - 1]?.value : null;
@@ -63,7 +63,7 @@ function newest(pairs) {
   return out;
 }
 export const parseContacts = json => newest(rows(json).map(x => [lastHandle(x?.label_values), x?.timestamp]));
-// Gruppi in ordine: hashtag, titolare del post, partner. Interessa solo il titolare; testi e link non si conservano.
+// Groups come in order: hashtags, post owner, partners. Only the owner is kept; captions and links are discarded.
 export const parseOwners = json => newest(rows(json).flatMap(x => {
   const groups = (Array.isArray(x?.label_values) ? x.label_values : []).filter(v => Array.isArray(v?.dict));
   return (groups[groups.length - 2]?.dict || []).map(o => [lastHandle(o?.dict), x.timestamp]);
@@ -75,25 +75,27 @@ export const parseComments = json => newest(rows(json).map(x => {
 
 const parseEither = (text, name) => /\.html$/i.test(name) ? parseHtml(text) : parseList(JSON.parse(text));
 
-// Legge un file entro il limite complessivo del report, contro file costruiti apposta per esaurire la memoria.
-const tooBig = () => new Error('Questo report è troppo grande per essere letto. Richiedi solo le voci indicate nella guida.');
+// Errors carry a code; the interface turns it into text in the chosen language.
+const fail = (code, file) => Object.assign(new Error(code), { code, file });
+
+// Reads one entry within the report's overall budget, so crafted files can't exhaust memory.
 async function readText(blob, packed, budget) {
   if (!packed) {
-    if ((budget.left -= blob.size) < 0) throw tooBig();
+    if ((budget.left -= blob.size) < 0) throw fail('tooBig');
     return blob.text();
   }
-  if (typeof DecompressionStream === 'undefined') throw new Error('Questo browser non riesce ad aprire gli ZIP. Aggiornalo, oppure estrai lo ZIP e carica i file JSON.');
+  if (typeof DecompressionStream === 'undefined') throw fail('oldBrowser');
   const reader = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
   for (let r; !(r = await reader.read()).done;) {
-    if ((budget.left -= r.value.length) < 0) { await reader.cancel(); throw tooBig(); }
+    if ((budget.left -= r.value.length) < 0) { await reader.cancel(); throw fail('tooBig'); }
     parts.push(r.value);
   }
   return new Blob(parts).text();
 }
 
-// Legge l'indice dello ZIP (anche oltre 4 GB). Il contenuto di un file si apre solo chiamando read().
+// Reads the ZIP index (ZIP64 included). An entry's content is only opened by calling read().
 async function openZip(file) {
-  const bad = () => new Error(`${file.name}: lo ZIP sembra incompleto o danneggiato. Prova a scaricarlo di nuovo.`);
+  const bad = () => fail('badZip', file.name);
   const view = async (from, length) => new DataView(await file.slice(from, from + length).arrayBuffer());
   const u64 = (v, p) => Number(v.getBigUint64(p, true));
   const tailStart = Math.max(0, file.size - 65577);
@@ -108,7 +110,7 @@ async function openZip(file) {
     size = u64(big, 40); start = u64(big, 48);
   }
   if (start + size > file.size) throw bad();
-  if (size > MAX_INDEX) throw tooBig();
+  if (size > MAX_INDEX) throw fail('tooBig');
   const dir = await view(start, size), entries = [];
   for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
     const nameLen = dir.getUint16(p + 28, true), extraLen = dir.getUint16(p + 30, true);
@@ -136,11 +138,11 @@ async function openZip(file) {
 
 const base = name => name.split('/').pop();
 
-// Le parti del report che l'app usa. Per una nuova funzione basta aggiungere qui un'altra voce.
+// The parts of the report the app uses. New features start by adding an entry here.
 const SOURCES = {
   followers: { dir: 'followers_and_following', file: /^followers(_\d+)?( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
   following: { dir: 'followers_and_following', file: /^following( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
-  // Facoltative e solo JSON: se mancano o cambiano formato, l'app nasconde la funzione.
+  // Optional and JSON only: if they are missing or change format, the app hides the feature.
   pending: { dir: 'followers_and_following', file: /^pending_follow_requests\.json$/, parse: t => parseContacts(JSON.parse(t)), optional: true },
   unfollowed: { dir: 'followers_and_following', file: /^recently_unfollowed_profiles\.json$/, parse: t => parseContacts(JSON.parse(t)), optional: true },
   likes: { dir: 'likes', file: /^liked_posts(_\d+)?\.json$/, parse: t => parseOwners(JSON.parse(t)), optional: true },
@@ -150,18 +152,14 @@ const SOURCES = {
 };
 const ACTIVITY = ['likes', 'likedComments', 'comments', 'stories'];
 
-// Aree note del report completo. Servono solo a dire cosa c'è: questi file non vengono aperti.
-const SECTIONS = {
-  connections: 'Follower e contatti', messages: 'Messaggi', likes: 'Mi piace', comments: 'Commenti', saved: 'Elementi salvati',
-  story_interactions: 'Interazioni con le storie', media: 'Foto, video e storie', personal_information: 'Informazioni personali',
-  security_and_login_information: 'Accessi e sicurezza', ads_information: 'Inserzioni', logged_information: 'Attività registrate',
-  preferences: 'Preferenze', apps_and_websites_off_of_instagram: 'App e siti web', your_instagram_activity: 'Altre attività',
-};
+// Known areas of a full report, only used to say what it contains.
+const SECTIONS = new Set(['connections', 'messages', 'likes', 'comments', 'saved', 'story_interactions', 'media', 'personal_information', 'security_and_login_information',
+  'ads_information', 'logged_information', 'preferences', 'apps_and_websites_off_of_instagram', 'your_instagram_activity']);
 export function sectionOf(name) {
   const dirs = name.split('/').slice(0, -1);
   const activity = dirs.indexOf('your_instagram_activity');
-  const key = (activity >= 0 && dirs.slice(activity + 1).find(d => has(SECTIONS, d))) || dirs.find(d => has(SECTIONS, d));
-  return key ? SECTIONS[key] : 'Altro';
+  const key = (activity >= 0 && dirs.slice(activity + 1).find(d => SECTIONS.has(d))) || dirs.find(d => SECTIONS.has(d));
+  return key || 'other';
 }
 
 export async function readReport(fileList) {
@@ -170,7 +168,7 @@ export async function readReport(fileList) {
   for (const file of fileList) {
     if (/\.zip$/i.test(file.name)) {
       let found;
-      try { found = await openZip(file); } catch (err) { throw err.constructor === Error ? err : new Error(`${file.name}: lo ZIP sembra incompleto o danneggiato. Prova a scaricarlo di nuovo.`); }
+      try { found = await openZip(file); } catch (err) { throw err.constructor === Error ? err : fail('badZip', file.name); }
       for (const e of found) entries.push(e);
     }
     else entries.push({ name: file.name, read: b => readText(file, false, b) });
@@ -180,21 +178,21 @@ export async function readReport(fileList) {
     if (e.name.includes('/')) { const s = sectionOf(e.name); sections[s] = (sections[s] || 0) + 1; }
     for (const [key, source] of Object.entries(SOURCES)) {
       if (!source.file.test(base(e.name)) || (e.name.includes('/') && e.name.split('/').at(-2) !== source.dir)) continue;
-      if (++opened > MAX_FILES) throw tooBig();
+      if (++opened > MAX_FILES) throw fail('tooBig');
       let list;
       try { list = source.parse(await e.read(budget), e.name); } catch (err) {
         if (budget.left < 0) throw err;
         if (source.optional) continue;
-        throw err.constructor === Error ? err : new Error(`Non riesco a leggere ${base(e.name)}.`);
+        throw err.constructor === Error ? err : fail('unreadable', base(e.name));
       }
       const into = report[key] ||= {};
       for (const [u, t] of Object.entries(list)) into[u] = Math.max(t, has(into, u) ? into[u] : 0);
     }
   }
-  if (!report.followers || !report.following) throw new Error('Mancano follower o seguiti. Se il report è diviso in più ZIP, selezionali tutti insieme.');
-  if (!Object.keys(report.following).length) throw new Error('Il report non contiene account seguiti. Controlla di aver scelto “Sempre” come intervallo di date.');
+  if (!report.followers || !report.following) throw fail('missing');
+  if (!Object.keys(report.following).length) throw fail('noFollowing');
   const { followers, following, pending = null, unfollowed = null } = report;
-  // Servono i Mi piace per dire che con un account non c'è interazione: senza, il confronto sarebbe falsato.
+  // Without likes, "no interaction" would be misleading, so the feature needs them.
   const activity = report.likes ? newest(ACTIVITY.flatMap(k => Object.entries(report[k] || {}))) : null;
   return { followers, following, pending, unfollowed, activity, sections };
 }
@@ -205,7 +203,7 @@ export function applyReport(state, report, now) {
   const next = structuredClone(state);
   if (next.report) next.before = { followers: next.report.followers, at: next.report.at };
   next.report = { ...report, at: now };
-  // L'evento più recente nel report: il report è stato creato almeno in quel momento.
+  // The newest event in the report: the report was created at that moment or later.
   let latest = 0;
   for (const part of [report.following, report.followers, report.unfollowed, report.activity]) for (const t of Object.values(part || {})) if (t > latest) latest = t;
   const madeAfter = latest * 1000;
@@ -216,17 +214,17 @@ export function applyReport(state, report, now) {
   return { state: next, missed };
 }
 
-// File facoltativo che l'utente scarica da sé per riprendere un altro giorno.
+// Optional file the user downloads to continue another day.
 export function exportChoices(state, now) {
   const { keep, skip, done, goal, limit, report } = state;
-  return { app: 'igmanager', v: 1, at: now, keep, skip, done, goal, limit, followers: Object.keys(report.followers) };
+  return { app: 'evenfollow', v: 1, at: now, keep, skip, done, goal, limit, followers: Object.keys(report.followers) };
 }
 
 export async function splitFiles(fileList) {
   let choices = null; const rest = [];
   for (const file of fileList) {
     if (/\.json$/i.test(file.name) && file.size < 5e6) {
-      try { const j = JSON.parse(await file.text()); if (j?.app === 'igmanager' && j.v === 1) { choices = j; continue; } } catch { /* ci pensa readReport */ }
+      try { const j = JSON.parse(await file.text()); if (['evenfollow', 'igmanager'].includes(j?.app) && j.v === 1) { choices = j; continue; } } catch { /* readReport reports it */ }
     }
     rest.push(file);
   }
@@ -252,15 +250,17 @@ export function derive(state, now) {
   const all = Object.keys(following).filter(u => !has(followers, u)).sort(byAge);
   const open = all.filter(u => !has(state.done, u) && !has(state.keep, u) && !has(state.skip, u));
   const openSet = new Set(open);
+  const silent = activity ? open.filter(u => !has(activity, u)) : null, silentSet = new Set(silent);
   const picked = state.queue.filter(u => openSet.has(u));
   const day = new Date(now).toDateString();
-  // Anche i tolti che risultano dal report contano per il limite di oggi.
+  // Unfollows listed in the report also count towards today's limit.
   const removed = Object.fromEntries(Object.entries(unfollowed || {}).map(([u, t]) => [u, t * 1000]));
   const times = Object.values({ ...removed, ...state.done });
   const count = Object.keys(following).filter(u => !has(state.done, u)).length;
   return {
     open, picked,
-    queue: picked.length ? picked : open,
+    // Suggested order: accounts without interactions first, each group from the oldest.
+    queue: picked.length ? picked : silent ? [...silent, ...open.filter(u => !silentSet.has(u))] : open,
     keep: all.filter(u => has(state.keep, u)),
     skip: all.filter(u => has(state.skip, u)),
     done: Object.keys(state.done).sort((a, b) => state.done[b] - state.done[a]),
@@ -269,11 +269,24 @@ export function derive(state, now) {
     following: count,
     followers: Object.keys(followers).length,
     toGoal: Math.max(0, count - state.goal),
-    silent: activity ? open.filter(u => !has(activity, u)) : null,
+    silent,
     pending: pending && Object.keys(pending).filter(u => !has(following, u)).sort((a, b) => pending[a] - pending[b]),
     unfollowed: unfollowed && Object.keys(unfollowed).filter(u => !has(following, u)).sort((a, b) => unfollowed[b] - unfollowed[a]),
     fans: Object.keys(followers).filter(u => !has(following, u)).sort((a, b) => followers[b] - followers[a]),
     lost: state.before ? Object.keys(state.before.followers).filter(u => !has(followers, u)).sort() : [],
     gained: state.before ? Object.keys(followers).filter(u => !has(state.before.followers, u)).sort() : [],
   };
+}
+
+// Made-up data for "View an example".
+export function exampleReport(now) {
+  const a = ['luna', 'marco', 'jade', 'nico', 'sole', 'theo', 'amber', 'leo', 'iris', 'dario', 'nina', 'elio'], b = ['example', 'sample', 'demo', 'test', 'fake'];
+  const followers = {}, following = {}, activity = {}, sec = Math.floor(now / 1000), day = 86400;
+  for (let i = 0; i < 180; i++) {
+    const name = `${a[i % 12]}_${b[i % 5]}_${i + 1}`, t = sec - (180 - i) * day * 22 - (i % 7) * 40000;
+    if (i % 5) following[name] = t;
+    if (i % 5 === 0 || i % 3 === 0) followers[name] = t + 90000;
+    if (i % 5 && i % 2) activity[name] = sec - i * day * 2;
+  }
+  return { followers, following, activity, pending: { request_example_1: sec - 900 * day, request_example_2: sec - 200 * day }, unfollowed: { removed_example_1: sec - 3 * day } };
 }
