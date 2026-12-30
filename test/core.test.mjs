@@ -12,7 +12,7 @@ const b = (n, f) => { const x = Buffer.alloc(n); f(x); return x; };
 function zip(files, method = 8) {
   const parts = [], dirs = []; let at = 0;
   for (const [file, text] of Object.entries(files)) {
-    const n = Buffer.from('connections/followers_and_following/' + file), d = method ? deflateRawSync(text) : Buffer.from(text), pos = at;
+    const n = Buffer.from(file.includes('/') ? file : 'connections/followers_and_following/' + file), d = method ? deflateRawSync(text) : Buffer.from(text), pos = at;
     parts.push(b(30, x => { x.writeUInt32LE(0x04034b50, 0); x.writeUInt16LE(method, 8); x.writeUInt16LE(n.length, 26); }), n, d);
     at += 30 + n.length + d.length;
     dirs.push(b(46, x => { x.writeUInt32LE(0x02014b50, 0); x.writeUInt16LE(method, 10); x.writeUInt32LE(d.length, 20); x.writeUInt32LE(Buffer.byteLength(text), 24); x.writeUInt16LE(n.length, 28); x.writeUInt32LE(pos, 42); }), n);
@@ -131,4 +131,26 @@ test('privacy: la pagina non può inviare dati', () => {
 test('nomi che coincidono con parole di JavaScript', () => {
   const s = applyReport(emptyState(), { followers: { amico: 1 }, following: { constructor: 5, amico: 6 } }, NOW).state;
   assert.deepEqual(derive(s, NOW).open, ['constructor']);
+});
+
+const contact = (u, t) => ({ timestamp: t, media: [], label_values: [{ label: 'URL', value: 'https://altro.sito/x' }, { label: 'Nome', value: 'Nome' }, { label: 'Nome utente', value: u }] });
+const post = (owner, t, partner) => ({ timestamp: t, media: [], label_values: [{ label: 'URL', value: 'https://www.instagram.com/p/x/' },
+  { title: 'Hashtag', dict: [{ title: '', dict: [{ label: 'Nome', value: 'festa' }] }] },
+  { title: 'Titolare', dict: owner ? [{ title: '', dict: contact(owner).label_values }] : [] },
+  { title: 'Brand partner', dict: partner ? [{ title: '', dict: contact(partner).label_values }] : [] }] });
+const A = 'your_instagram_activity/';
+test('report con più voci: interazioni, richieste, tolti', async () => {
+  const r = await readReport([zip({ ...good, 'pending_follow_requests.json': JSON.stringify([contact('Privato', 20)]),
+    'recently_unfollowed_profiles.json': JSON.stringify([contact('via', NOW / 1000 - 60), contact('amico', 5)]),
+    [A + 'likes/liked_posts.json']: JSON.stringify([post('Vecchio', 70), post('vecchio', 60), post(null, 80, 'recente')]),
+    [A + 'comments/post_comments_1.json']: JSON.stringify([{ string_map_data: { Comment: { value: 'ciao' }, 'Media Owner': { value: 'vecchio' }, Time: { timestamp: 99 } } }]),
+    [A + 'messages/inbox/x/liked_posts.json']: 'NON JSON' })]);
+  assert.deepEqual([r.activity, r.pending], [{ vecchio: 99 }, { privato: 20 }]);
+  const d = derive(applyReport(emptyState(), r, NOW).state, NOW);
+  assert.deepEqual([d.silent, d.pending, d.unfollowed, d.fans, d.today], [['recente'], ['privato'], ['via'], ['nuova'], 1]);
+});
+test('voci facoltative assenti o illeggibili: resta la parte base', async () => {
+  const r = await readReport([zip({ ...good, 'pending_follow_requests.json': 'NON JSON', [A + 'story_interactions/story_likes.json']: JSON.stringify([post('vecchio', 1)]) })]);
+  const d = derive(applyReport(emptyState(), r, NOW).state, NOW);
+  assert.deepEqual([d.silent, d.pending, d.unfollowed, d.open], [null, null, null, ['vecchio', 'recente']]);
 });

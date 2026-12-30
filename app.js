@@ -7,7 +7,7 @@ const many = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
 const since = t => t ? new Date(t * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
 
 // I dati vivono solo in questa variabile: niente cookie, niente salvataggi del browser, niente rete.
-let state = emptyState(), tab = 'oggi', filter = 'open', query = '', selected = new Set(), message = null, busy = false, toastTimer;
+let state = emptyState(), tab = 'oggi', filter = 'open', onlySilent = false, query = '', selected = new Set(), message = null, busy = false, toastTimer;
 
 function saveChoices() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(exportChoices(state, Date.now()))], { type: 'application/json' }));
@@ -54,14 +54,15 @@ const guide = () => h('section', { class: 'card' },
   h('ol', { class: 'steps' },
     h('li', {}, 'Apri la pagina di esportazione e scegli “Crea esportazione”, poi il tuo profilo Instagram.'),
     h('li', {}, 'Scegli “Esporta sul dispositivo”.'),
-    h('li', {}, 'In “Personalizza informazioni” togli tutto e lascia solo “Follower e persone/Pagine seguite”. Così il file pesa pochi MB: quello completo può superare 1 GB.'),
-    h('li', {}, 'Imposta l’intervallo su “Sempre”. Come formato vanno bene sia JSON sia HTML: JSON ha le date più precise.'),
+    h('li', {}, 'In “Personalizza informazioni” togli tutto e lascia solo “Follower e persone/Pagine seguite”. Di solito pesa pochi MB.'),
+    h('li', {}, 'Facoltativo: aggiungi “Mi piace”, “Commenti” e “Interazioni con le storie” per scoprire con chi non interagisci mai. Il file può arrivare a decine di MB: meglio con il Wi-Fi.'),
+    h('li', {}, 'Imposta l’intervallo su “Sempre”. Come formato scegli JSON. Con HTML funziona solo il confronto tra follower e seguiti.'),
     h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui.')),
   h('a', { class: 'btn wide', href: EXPORT_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Apri la pagina di Instagram'));
 
 const privacy = () => h('section', { class: 'card' }, h('h2', {}, 'Privacy'),
   h('p', {}, 'IGManager non ha account, non usa cookie né statistiche e non invia il report a nessuno. Il file viene letto dal tuo browser.'),
-  h('p', {}, 'Dal report legge solo follower e seguiti. Messaggi, foto e altri dati non vengono aperti.'),
+  h('p', {}, 'Dal report legge follower, seguiti, richieste in sospeso e account tolti di recente. Se li includi, legge anche Mi piace, commenti e storie, ma tiene solo il nome dell’account e la data dell’ultima interazione. Messaggi e foto non vengono aperti.'),
   h('p', {}, 'Nomi e scelte non vengono salvati: restano in memoria finché la pagina è aperta e spariscono se la chiudi o la ricarichi. Nel dispositivo resta solo una copia dell’app per aprirla offline, senza dati tuoi.'),
   h('p', {}, 'Il file delle scelte esiste solo se lo scarichi tu, e resta a te. Quando apri un profilo passi a Instagram, che applica le sue regole.'),
   h('p', {}, 'Il servizio che ospita la pagina può registrare dati tecnici come l’indirizzo IP, come ogni sito.'),
@@ -77,6 +78,13 @@ function welcome() {
     h('p', { class: 'mute small' }, 'Niente password e niente iscrizione. Il report non viene inviato a nessuno e i dati spariscono quando chiudi la pagina.'),
     guide(), privacy()];
 }
+
+const activityOf = u => {
+  const a = state.report.activity;
+  if (!a) return null;
+  if (!Object.hasOwn(a, u)) return 'Nessuna tua interazione trovata';
+  return a[u] ? `Ultima tua interazione: ${since(a[u])}` : 'Hai interagito con questo account';
+};
 
 function balance(d) {
   const max = Math.max(Object.keys(state.report.following).length, d.followers, state.goal, 1);
@@ -112,6 +120,7 @@ function today(d) {
     h('div', { class: 'avatar', 'aria-hidden': 'true' }, u.replace(/[^a-z0-9]/gi, '')[0] || '?'),
     h('div', { class: 'who' }, u),
     h('p', { class: 'mute' }, date ? `Segui questo account dal ${date}` : 'Data non disponibile'),
+    activityOf(u) && h('p', { class: 'mute small' }, activityOf(u)),
     h('div', { class: 'stack' }, ...(opened ? [done('main'), link('')] : [link('main'), done('')]),
       h('div', { class: 'row' },
         h('button', { class: 'quiet', onclick: () => mark('keep', u, `${u}: protetto`) }, 'Tienilo'),
@@ -133,9 +142,9 @@ function list(d) {
       h('button', { onclick: () => setMany('keep', 'protetti') }, 'Proteggi'),
       h('button', { class: 'main', onclick: () => { const q = d.open.filter(u => selected.has(u)); state.queue = q; state.opened = null; go('oggi'); } }, 'Inizia')))] : [])); };
   function rows() {
-    const q = query.trim().toLowerCase().replace(/^@/, ''), found = d[filter].filter(u => u.includes(q));
+    const q = query.trim().toLowerCase().replace(/^@/, ''), found = (filter === 'open' && onlySilent && d.silent ? d.silent : d[filter]).filter(u => u.includes(q));
     box.replaceChildren(found.length ? h('ul', { class: 'list' }, found.map(u => {
-      const date = since(state.report.following[u]), text = h('span', {}, h('b', {}, u), h('small', {}, date ? `dal ${date}` : 'Data non disponibile'));
+      const date = since(state.report.following[u]), text = h('span', {}, h('b', {}, u), h('small', {}, date ? `dal ${date}` : 'Data non disponibile'), filter === 'open' && activityOf(u) && h('small', {}, activityOf(u)));
       return filter === 'open'
         ? h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: selected.has(u), onchange: e => { e.target.checked ? selected.add(u) : selected.delete(u); actions(); } }), text),
             h('a', { class: 'btn', href: profile(u), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Apri il profilo di ${u}` }, 'Apri'))
@@ -147,14 +156,23 @@ function list(d) {
     h('p', { class: 'mute' }, filter === 'open' ? 'Dal più vecchio al più nuovo. Seleziona chi vuoi togliere, poi tocca Inizia.' : filter === 'keep' ? 'Queste persone non ti verranno più proposte.' : filter === 'skip' ? 'Le hai rimandate o il profilo non si apriva.' : 'Li hai segnati come tolti.'),
     search,
     h('div', { class: 'chips' }, Object.entries(names).map(([k, n]) => h('button', { 'aria-pressed': String(filter === k), onclick: () => { filter = k; selected.clear(); render(); } }, `${n} ${fmt(d[k].length)}`))),
+    ...(filter === 'open' && d.silent ? [h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: onlySilent, onchange: e => { onlySilent = e.target.checked; selected.clear(); render(); } }),
+      h('span', {}, `Solo account con cui non interagisci (${fmt(d.silent.length)})`)),
+      onlySilent && h('p', { class: 'mute small' }, 'Vuol dire nessun Mi piace, commento o storia tua nel report. Le storie viste coprono solo l’ultimo periodo e chi ha cambiato nome può comparire per errore.'),
+      onlySilent && d.silent.length && h('button', { class: 'wide', onclick: () => { state.queue = [...d.silent]; state.opened = null; go('oggi'); } }, 'Inizia da questi')] : []),
     box, bar];
 }
 
 function news(d) {
-  const people = (title, arr, none) => h('section', { class: 'card' }, h('div', { class: 'top' }, h('h2', {}, title), h('span', { class: 'pill' }, fmt(arr.length))),
-    arr.length ? h('ul', { class: 'list' }, arr.map(u => h('li', {}, h('label', {}, h('b', {}, u)), h('a', { class: 'btn', href: profile(u), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Apri il profilo di ${u}` }, 'Apri')))) : h('p', { class: 'mute' }, none));
-  if (!state.before) return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, 'Carica un report nuovo insieme al file delle scelte dell’ultima volta: qui vedrai chi ha smesso di seguirti e chi ha iniziato.'), upload('Carica un nuovo report'), h('p')];
-  return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, `Rispetto alla volta precedente, il ${since(state.before.at / 1000)}.`),
+  const people = (title, arr, none, note, dates, word) => h('details', { class: 'card' }, h('summary', {}, h('h2', {}, title), h('span', { class: 'pill' }, fmt(arr.length))),
+    note && h('p', { class: 'mute small' }, note),
+    arr.length ? h('ul', { class: 'list' }, arr.map(u => h('li', {}, h('label', {}, h('span', {}, h('b', {}, u), dates?.[u] ? h('small', {}, `${word} ${since(dates[u])}`) : null)), h('a', { class: 'btn', href: profile(u), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Apri il profilo di ${u}` }, 'Apri')))) : h('p', { class: 'mute' }, none));
+  const r = state.report, extra = [
+    d.pending && people('Richieste in sospeso', d.pending, 'Nessuna richiesta in sospeso.', 'Account privati che non hanno ancora accettato. Per annullare, apri il profilo e tocca “Richiesta effettuata”. Alcuni potrebbero non esistere più.', r.pending, 'dal'),
+    people('Ti seguono, tu no', d.fans, 'Segui tutti i tuoi follower.', 'Dal follower più recente.', r.followers, 'dal'),
+    d.unfollowed && people('Tolti di recente', d.unfollowed, 'Nessun account tolto di recente.', 'Secondo il report di Instagram, non segui più questi account.', r.unfollowed, 'il')];
+  if (!state.before) return [h('h1', {}, 'Scopri'), ...extra, h('section', { class: 'card' }, h('h2', {}, 'Chi ha smesso di seguirti'), h('p', { class: 'mute' }, 'La prossima volta carica un report nuovo insieme al file delle scelte: qui vedrai chi ha smesso di seguirti e chi ha iniziato.'), upload('Carica un nuovo report', 'wide'))];
+  return [h('h1', {}, 'Scopri'), ...extra, h('h2', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, `Rispetto alla volta precedente, il ${since(state.before.at / 1000)}.`),
     people('Non ti seguono più', d.lost, 'Nessuno ha smesso di seguirti.'), people('Nuovi follower', d.gained, 'Nessun nuovo follower.'),
     h('p', { class: 'mute small' }, 'Chi ha cambiato nome o disattivato l’account può comparire qui.')];
 }
@@ -163,7 +181,7 @@ function contents() {
   const found = Object.entries(state.report.sections || {}).sort((a, b) => b[1] - a[1]);
   if (!found.length) return null;
   return h('section', { class: 'card' }, h('h2', {}, 'Cosa contiene il report'),
-    h('p', { class: 'mute small' }, 'Per ora IGManager usa solo follower e seguiti. Gli altri file non vengono aperti né salvati.'),
+    h('p', { class: 'mute small' }, 'IGManager apre solo i file che gli servono, in queste categorie: follower e contatti, Mi piace, commenti e storie. Gli altri non vengono aperti.'),
     h('ul', { class: 'list plain' }, found.map(([name, n]) => h('li', {}, h('span', {}, name), h('span', { class: 'mute' }, many(n, 'file', 'file'))))));
 }
 
@@ -184,7 +202,7 @@ function report() {
 }
 
 const icons = { oggi: 'M5 12l5 5L20 7', lista: 'M4 6h16M4 12h16M4 18h10', novita: 'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4', report: 'M12 3v12M7 10l5 5 5-5M4 20h16' };
-const tabs = { oggi: 'Oggi', lista: 'Lista', novita: 'Novità', report: 'Report' };
+const tabs = { oggi: 'Oggi', lista: 'Lista', novita: 'Scopri', report: 'Report' };
 function render() {
   const nav = $('nav');
   nav.hidden = !state.report;
@@ -211,7 +229,7 @@ $('file').addEventListener('change', async e => {
     state = next; busy = false;
     if (!r) { message = { text: 'Scelte caricate. Ora carica il report di Instagram.' }; render(); return; }
     if (missed.length) message = { text: `${many(missed.length, 'account che avevi segnato come tolto risulta ancora seguito: è tornato', 'account che avevi segnato come tolti risultano ancora seguiti: sono tornati')} nella lista.` };
-    if (rest.reduce((n, f) => n + f.size, 0) > 50e6) message = { text: `${message ? message.text + ' ' : ''}Questo report è molto pesante. La prossima volta richiedi solo follower e seguiti: pesa pochi MB.` };
+    if (rest.reduce((n, f) => n + f.size, 0) > 150e6) message = { text: `${message ? message.text + ' ' : ''}Questo report è molto pesante. La prossima volta segui la guida e togli foto, video e messaggi.` };
     const undated = Object.values(r.following).filter(t => !t).length;
     if (undated) message = { text: `${message ? message.text + ' ' : ''}Non riesco a leggere la data di ${many(undated, 'account', 'account')}: li trovi in fondo alla lista.` };
     go('oggi'); toast(rest.length ? 'Report caricato' : 'Scelte caricate');

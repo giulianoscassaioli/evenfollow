@@ -9,12 +9,12 @@ function handleOf(entry, leaf) {
   return [leaf.value, entry.title, fromLink && fromLink[1]].find(n => typeof n === 'string' && HANDLE.test(n));
 }
 
-export function parseList(json) {
+export function parseList(json, byTitle = false) {
   const items = Array.isArray(json) ? json : Object.values(json || {}).find(Array.isArray) || [];
   const out = {};
   for (const item of items) {
     for (const leaf of item?.string_list_data || []) {
-      const name = handleOf(item, leaf);
+      const name = byTitle ? (HANDLE.test(item.title) ? item.title : null) : handleOf(item, leaf);
       if (name) out[name.toLowerCase()] = Number(leaf.timestamp) || 0;
     }
   }
@@ -44,6 +44,28 @@ export function parseHtml(html) {
   });
   return out;
 }
+
+// Le voci più recenti usano "label_values" con etichette nella lingua dell'account: conta la posizione, non il testo.
+const rows = json => (Array.isArray(json) ? json : Object.values(json || {}).find(Array.isArray) || []);
+function lastHandle(fields) {
+  const value = Array.isArray(fields) && fields.length >= 3 ? fields[fields.length - 1]?.value : null;
+  return typeof value === 'string' && HANDLE.test(value) ? value.toLowerCase() : null;
+}
+function newest(pairs) {
+  const out = {};
+  for (const [u, t] of pairs) if (u) out[u] = Math.max(has(out, u) ? out[u] : 0, Number(t) || 0);
+  return out;
+}
+export const parseContacts = json => newest(rows(json).map(x => [lastHandle(x?.label_values), x?.timestamp]));
+// Gruppi in ordine: hashtag, titolare del post, partner. Interessa solo il titolare; testi e link non si conservano.
+export const parseOwners = json => newest(rows(json).flatMap(x => {
+  const groups = (Array.isArray(x?.label_values) ? x.label_values : []).filter(v => Array.isArray(v?.dict));
+  return (groups[groups.length - 2]?.dict || []).map(o => [lastHandle(o?.dict), x.timestamp]);
+}));
+export const parseComments = json => newest(rows(json).map(x => {
+  const owner = x?.string_map_data?.['Media Owner']?.value;
+  return [typeof owner === 'string' && HANDLE.test(owner) ? owner.toLowerCase() : null, x?.string_map_data?.Time?.timestamp];
+}));
 
 const parseEither = (text, name) => /\.html$/i.test(name) ? parseHtml(text) : parseList(JSON.parse(text));
 
@@ -101,13 +123,20 @@ async function openZip(file) {
 }
 
 const base = name => name.split('/').pop();
-const inFolder = name => !name.includes('/') || name.includes('followers_and_following/');
 
 // Le parti del report che l'app usa. Per una nuova funzione basta aggiungere qui un'altra voce.
 const SOURCES = {
-  followers: { file: /^followers(_\d+)?( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
-  following: { file: /^following( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
+  followers: { dir: 'followers_and_following', file: /^followers(_\d+)?( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
+  following: { dir: 'followers_and_following', file: /^following( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
+  // Facoltative e solo JSON: se mancano o cambiano formato, l'app nasconde la funzione.
+  pending: { dir: 'followers_and_following', file: /^pending_follow_requests\.json$/, parse: t => parseContacts(JSON.parse(t)), optional: true },
+  unfollowed: { dir: 'followers_and_following', file: /^recently_unfollowed_profiles\.json$/, parse: t => parseContacts(JSON.parse(t)), optional: true },
+  likes: { dir: 'likes', file: /^liked_posts(_\d+)?\.json$/, parse: t => parseOwners(JSON.parse(t)), optional: true },
+  likedComments: { dir: 'likes', file: /^liked_comments(_\d+)?\.json$/, parse: t => parseList(JSON.parse(t), true), optional: true },
+  comments: { dir: 'comments', file: /^(post_comments|reels_comments|hype)(_\d+)?\.json$/, parse: t => parseComments(JSON.parse(t)), optional: true },
+  stories: { dir: 'story_interactions', file: /^(story_likes|stories_viewed)(_\d+)?\.json$/, parse: t => parseOwners(JSON.parse(t)), optional: true },
 };
+const ACTIVITY = ['likes', 'likedComments', 'comments', 'stories'];
 
 // Aree note del report completo. Servono solo a dire cosa c'è: questi file non vengono aperti.
 const SECTIONS = {
@@ -132,20 +161,23 @@ export async function readReport(fileList) {
   const report = {};
   for (const e of entries) {
     if (e.name.includes('/')) { const s = sectionOf(e.name); sections[s] = (sections[s] || 0) + 1; }
-    if (!inFolder(e.name)) continue;
     for (const [key, source] of Object.entries(SOURCES)) {
-      if (!source.file.test(base(e.name))) continue;
+      if (!source.file.test(base(e.name)) || (e.name.includes('/') && e.name.split('/').at(-2) !== source.dir)) continue;
       let list;
       try { list = source.parse(await e.read(), e.name); } catch (err) {
+        if (source.optional && !(err instanceof RangeError)) continue;
         throw err instanceof SyntaxError ? new Error(`Non riesco a leggere ${base(e.name)}.`) : err;
       }
       const into = report[key] ||= {};
-      for (const [u, t] of Object.entries(list)) into[u] = t || into[u] || 0;
+      for (const [u, t] of Object.entries(list)) into[u] = Math.max(t, has(into, u) ? into[u] : 0);
     }
   }
   if (!report.followers || !report.following) throw new Error('Mancano follower o seguiti. Se il report è diviso in più ZIP, selezionali tutti insieme.');
   if (!Object.keys(report.following).length) throw new Error('Il report non contiene account seguiti. Controlla di aver scelto “Sempre” come intervallo di date.');
-  return { ...report, sections };
+  const { followers, following, pending = null, unfollowed = null } = report;
+  // Servono i Mi piace per dire che con un account non c'è interazione: senza, il confronto sarebbe falsato.
+  const activity = report.likes ? newest(ACTIVITY.flatMap(k => Object.entries(report[k] || {}))) : null;
+  return { followers, following, pending, unfollowed, activity, sections };
 }
 
 export const emptyState = () => ({ v: 1, report: null, before: null, keep: {}, skip: {}, done: {}, queue: [], opened: null, limit: 50, goal: null, demo: false });
@@ -155,7 +187,7 @@ export function applyReport(state, report, now) {
   if (next.report) next.before = { followers: next.report.followers, at: next.report.at };
   next.report = { ...report, at: now };
   // L'evento più recente nel report: il report è stato creato almeno in quel momento.
-  const madeAfter = Math.max(0, ...Object.values(report.following), ...Object.values(report.followers)) * 1000;
+  const madeAfter = Math.max(0, ...Object.values(report.following), ...Object.values(report.followers), ...Object.values(report.unfollowed || {}), ...Object.values(report.activity || {})) * 1000;
   const missed = Object.keys(next.done).filter(u => has(report.following, u) && next.done[u] < madeAfter);
   for (const u of missed) delete next.done[u];
   next.queue = []; next.opened = null; next.demo = false;
@@ -194,14 +226,16 @@ export function applyChoices(state, c, now) {
 }
 
 export function derive(state, now) {
-  const { followers, following } = state.report;
+  const { followers, following, pending, unfollowed, activity } = state.report;
   const byAge = (a, b) => (following[a] || Infinity) - (following[b] || Infinity) || a.localeCompare(b);
   const all = Object.keys(following).filter(u => !has(followers, u)).sort(byAge);
   const open = all.filter(u => !has(state.done, u) && !has(state.keep, u) && !has(state.skip, u));
   const openSet = new Set(open);
   const picked = state.queue.filter(u => openSet.has(u));
   const day = new Date(now).toDateString();
-  const times = Object.values(state.done);
+  // Anche i tolti che risultano dal report contano per il limite di oggi.
+  const removed = Object.fromEntries(Object.entries(unfollowed || {}).map(([u, t]) => [u, t * 1000]));
+  const times = Object.values({ ...removed, ...state.done });
   const count = Object.keys(following).filter(u => !has(state.done, u)).length;
   return {
     open, picked,
@@ -214,6 +248,10 @@ export function derive(state, now) {
     following: count,
     followers: Object.keys(followers).length,
     toGoal: Math.max(0, count - state.goal),
+    silent: activity ? open.filter(u => !has(activity, u)) : null,
+    pending: pending && Object.keys(pending).filter(u => !has(following, u)).sort((a, b) => pending[a] - pending[b]),
+    unfollowed: unfollowed && Object.keys(unfollowed).filter(u => !has(following, u)).sort((a, b) => unfollowed[b] - unfollowed[a]),
+    fans: Object.keys(followers).filter(u => !has(following, u)).sort((a, b) => followers[b] - followers[a]),
     lost: state.before ? Object.keys(state.before.followers).filter(u => !has(followers, u)).sort() : [],
     gained: state.before ? Object.keys(followers).filter(u => !has(state.before.followers, u)).sort() : [],
   };
@@ -230,5 +268,9 @@ export function demoReport(now) {
     if (i % 5 !== 0) following[name] = t;
     if (i % 5 === 0 || i % 3 === 0) followers[name] = t + 90000;
   }
-  return { followers, following };
+  const names = Object.keys(following), pick = (n, k) => names.filter((_, i) => i % n === k);
+  const activity = Object.fromEntries(pick(2, 0).map((u, i) => [u, Math.round(sec - i * 86400 * 9)]));
+  const pending = { richiesta_demo_1: Math.round(sec - 86400 * 900), richiesta_demo_2: Math.round(sec - 86400 * 200) };
+  const unfollowed = { tolto_demo_1: Math.round(sec - 86400 * 3) };
+  return { followers, following, activity, pending, unfollowed };
 }
