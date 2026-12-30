@@ -1,23 +1,14 @@
 import { readReport, applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState, demoReport } from './core.js';
 
-const KEY = 'igmanager';
 const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('it-IT', { useGrouping: 'always' });
 const many = (n, one, more) => `${fmt(n)} ${n === 1 ? one : more}`;
 const since = t => t ? new Date(t * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
 
-let state = load(), tab = 'oggi', filter = 'open', query = '', selected = new Set(), message = null, busy = false, toastTimer;
+// I dati vivono solo in questa variabile: niente cookie, niente salvataggi del browser, niente rete.
+let state = emptyState(), tab = 'oggi', filter = 'open', query = '', selected = new Set(), message = null, busy = false, toastTimer;
 
-function load() {
-  try { localStorage.removeItem(KEY); } catch { /* resti di versioni precedenti */ }
-  try { const s = JSON.parse(sessionStorage.getItem(KEY)); if (s?.v === 1) return { ...emptyState(), ...s }; } catch { /* dati assenti o illeggibili */ }
-  return emptyState();
-}
-// Solo memoria della scheda: serve se il telefono ricarica la pagina mentre sei su Instagram, e sparisce chiudendola.
-function save() {
-  try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch { /* si continua in memoria */ }
-}
 function saveChoices() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(exportChoices(state, Date.now()))], { type: 'application/json' }));
   h('a', { href: url, download: `igmanager-scelte-${new Date().toLocaleDateString('sv-SE')}.json` }).click();
@@ -47,8 +38,8 @@ function toast(text, undo) {
 }
 function change(fn, text) {
   const before = structuredClone(state);
-  fn(); save(); render();
-  if (text) toast(text, () => { state = before; save(); $('toast').replaceChildren(); render(); });
+  fn(); render();
+  if (text) toast(text, () => { state = before; $('toast').replaceChildren(); render(); });
 }
 function go(t) { tab = t; selected.clear(); query = ''; render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); }
 
@@ -71,7 +62,8 @@ const guide = () => h('section', { class: 'card' },
 const privacy = () => h('section', { class: 'card' }, h('h2', {}, 'Privacy'),
   h('p', {}, 'IGManager non ha account, non usa cookie né statistiche e non invia il report a nessuno. Il file viene letto dal tuo browser.'),
   h('p', {}, 'Dal report legge solo follower e seguiti. Messaggi, foto e altri dati non vengono aperti.'),
-  h('p', {}, 'Nomi e scelte restano nella memoria della scheda e si cancellano quando la chiudi, o subito con “Cancella tutto”. Nel dispositivo resta solo una copia dell’app per aprirla offline, senza dati tuoi.'),
+  h('p', {}, 'Nomi e scelte non vengono salvati: restano in memoria finché la pagina è aperta e spariscono se la chiudi o la ricarichi. Nel dispositivo resta solo una copia dell’app per aprirla offline, senza dati tuoi.'),
+  h('p', {}, 'Il file delle scelte esiste solo se lo scarichi tu, e resta a te. Quando apri un profilo passi a Instagram, che applica le sue regole.'),
   h('p', {}, 'Il servizio che ospita la pagina può registrare dati tecnici come l’indirizzo IP, come ogni sito.'),
   h('p', { class: 'mute small' }, 'Progetto indipendente, non affiliato, approvato o sponsorizzato da Instagram o Meta.'));
 
@@ -82,7 +74,7 @@ function welcome() {
     notice(),
     h('div', { class: 'stack' }, upload('Carica il report'),
       h('button', { class: 'wide', onclick: startDemo }, 'Prova con dati finti')),
-    h('p', { class: 'mute small' }, 'Niente password e niente iscrizione. Il report non viene inviato a nessuno e i dati spariscono quando chiudi la scheda.'),
+    h('p', { class: 'mute small' }, 'Niente password e niente iscrizione. Il report non viene inviato a nessuno e i dati spariscono quando chiudi la pagina.'),
     guide(), privacy()];
 }
 
@@ -114,7 +106,7 @@ function today(d) {
   if (d.lastHour >= 15) out.push(h('div', { class: 'note' }, h('p', {}, `Ne hai tolti ${d.lastHour} nell’ultima ora. Meglio fare una pausa prima di continuare.`)));
   const opened = state.opened === u, date = since(state.report.following[u]);
   const link = cls => h('a', { class: `btn wide ${cls}`, href: profile(u), target: '_blank', rel: 'noopener noreferrer',
-    onclick: () => setTimeout(() => { state.opened = u; save(); render(); }, 300) }, opened ? 'Riapri il profilo' : 'Apri il profilo');
+    onclick: () => setTimeout(() => { state.opened = u; render(); }, 300) }, opened ? 'Riapri il profilo' : 'Apri il profilo');
   const done = cls => h('button', { class: `wide ${cls}`, onclick: () => mark('done', u, `${u}: segnato come tolto`) }, 'L’ho tolto, avanti');
   out.push(h('section', { class: 'card person' },
     h('div', { class: 'avatar', 'aria-hidden': 'true' }, u.replace(/[^a-z0-9]/gi, '')[0] || '?'),
@@ -126,7 +118,7 @@ function today(d) {
         h('button', { class: 'quiet', onclick: () => mark('skip', u, `${u}: saltato`) }, 'Salta')))));
   out.push(h('p', { class: 'mute small' }, 'Su Instagram tocca “Segui già”, poi “Non seguire più”. IGManager non può farlo al posto tuo e non controlla se l’hai fatto.'));
   if (d.today || d.keep.length) out.push(h('button', { class: 'wide', onclick: saveChoices }, 'Salva le scelte in un file'),
-    h('p', { class: 'mute small' }, 'Quando chiudi la scheda si cancella tutto. Con questo file riprendi da qui.'));
+    h('p', { class: 'mute small' }, 'Se chiudi o ricarichi la pagina si cancella tutto. Con questo file riprendi da qui.'));
   if (d.picked.length) out.push(h('button', { class: 'quiet wide', onclick: () => change(() => { state.queue = []; state.opened = null; }) }, 'Torna all’ordine per data'));
   return out;
 }
@@ -139,7 +131,7 @@ function list(d) {
   const actions = () => { if (selected.size) $('toast').replaceChildren(); bar.replaceChildren(...(selected.size ? [h('div', { class: 'actions' }, h('p', {}, many(selected.size, 'selezionato', 'selezionati')),
     h('div', { class: 'row' },
       h('button', { onclick: () => setMany('keep', 'protetti') }, 'Proteggi'),
-      h('button', { class: 'main', onclick: () => { const q = d.open.filter(u => selected.has(u)); state.queue = q; state.opened = null; save(); go('oggi'); } }, 'Inizia')))] : [])); };
+      h('button', { class: 'main', onclick: () => { const q = d.open.filter(u => selected.has(u)); state.queue = q; state.opened = null; go('oggi'); } }, 'Inizia')))] : [])); };
   function rows() {
     const q = query.trim().toLowerCase().replace(/^@/, ''), found = d[filter].filter(u => u.includes(q));
     box.replaceChildren(found.length ? h('ul', { class: 'list' }, found.map(u => {
@@ -177,15 +169,15 @@ function contents() {
 
 function report() {
   const number = (label, key, min, max) => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'number', inputmode: 'numeric', min, max, value: state[key],
-    onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; save(); toast('Salvato'); } }));
+    onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; toast('Salvato'); } }));
   return [h('h1', {}, 'Report e impostazioni'), notice(),
     h('section', { class: 'card' }, h('h2', {}, state.demo ? 'Dati finti' : `Caricato il ${since(state.report.at / 1000)}`),
-      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano finché la scheda è aperta.'), upload('Carica un nuovo report')),
+      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano finché la pagina è aperta.'), upload('Carica un nuovo report')),
     contents(),
     h('section', { class: 'card' }, number('Quanti account vuoi seguire', 'goal', 0, 7500), number('Limite al giorno', 'limit', 1, 100),
       h('p', { class: 'mute small' }, 'Instagram non pubblica un limite preciso. Se ricevi un avviso, fermati per qualche giorno.')),
     guide(),
-    h('section', { class: 'card' }, h('h2', {}, 'I tuoi dati'), h('p', { class: 'mute' }, 'Si cancellano da soli quando chiudi la scheda. Per riprendere un altro giorno salva le scelte in un file e ricaricalo insieme al report. Il file contiene nomi di account: conservalo tu.'),
+    h('section', { class: 'card' }, h('h2', {}, 'I tuoi dati'), h('p', { class: 'mute' }, 'Si cancellano da soli se chiudi o ricarichi la pagina. Per riprendere un altro giorno salva le scelte in un file e ricaricalo insieme al report. Il file contiene nomi di account: conservalo tu.'),
       h('p', { class: 'mute small' }, 'I numeri possono differire dal profilo, perché il report può contare account non più disponibili.'),
       h('button', { class: 'wide', onclick: saveChoices }, 'Salva le scelte in un file'), h('p'),
       h('button', { class: 'wide', onclick: () => change(() => { state = emptyState(); $('toast').replaceChildren(); tab = 'oggi'; message = null; selected.clear(); }) }, 'Cancella tutto')), privacy()];
@@ -204,7 +196,7 @@ function render() {
 }
 
 function startDemo() {
-  state = applyReport(emptyState(), demoReport(Date.now()), Date.now()).state; state.demo = true; message = null; save(); go('oggi');
+  state = applyReport(emptyState(), demoReport(Date.now()), Date.now()).state; state.demo = true; message = null; go('oggi');
 }
 $('file').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
@@ -217,13 +209,14 @@ $('file').addEventListener('change', async e => {
     if (choices) ({ state: next, missed } = applyChoices(next, choices, Date.now()));
     if (rest.length) ({ state: next, missed } = applyReport(next, r, Date.now()));
     state = next; busy = false;
-    if (!r) { message = { text: 'Scelte caricate. Ora carica il report di Instagram.' }; save(); render(); return; }
+    if (!r) { message = { text: 'Scelte caricate. Ora carica il report di Instagram.' }; render(); return; }
     if (missed.length) message = { text: `${many(missed.length, 'account che avevi segnato come tolto risulta ancora seguito: è tornato', 'account che avevi segnato come tolti risultano ancora seguiti: sono tornati')} nella lista.` };
     if (rest.reduce((n, f) => n + f.size, 0) > 50e6) message = { text: `${message ? message.text + ' ' : ''}Questo report è molto pesante. La prossima volta richiedi solo follower e seguiti: pesa pochi MB.` };
     const undated = Object.values(r.following).filter(t => !t).length;
     if (undated) message = { text: `${message ? message.text + ' ' : ''}Non riesco a leggere la data di ${many(undated, 'account', 'account')}: li trovi in fondo alla lista.` };
-    save(); go('oggi'); toast(rest.length ? 'Report caricato' : 'Scelte caricate');
+    go('oggi'); toast(rest.length ? 'Report caricato' : 'Scelte caricate');
   } catch (err) { busy = false; message = { error: true, text: err.message }; render(); scrollTo(0, 0); }
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-render();
+if (window.top !== window.self) document.body.replaceChildren('Apri questa pagina direttamente, non dentro un altro sito.');
+else render();

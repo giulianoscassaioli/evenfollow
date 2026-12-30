@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { readReport, sectionOf, parseDate, splitFiles, applyChoices, exportChoices, applyReport, derive, emptyState } from '../core.js';
 
@@ -112,4 +113,22 @@ test('file delle scelte: andata e ritorno', async () => {
   assert.deepEqual(derive(late, NOW).keep, ['vecchio']);
   const bad = applyChoices(emptyState(), { keep: { '<img>': 1, ok: 'x' }, goal: 'a', limit: 1e9, followers: [1, '<b>'] }, NOW).state;
   assert.deepEqual([bad.keep, bad.goal, bad.limit, bad.before.followers], [{}, null, 50, {}]);
+});
+
+const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+test('privacy: nessun salvataggio e nessun invio nel codice', () => {
+  const code = src('app.js') + src('core.js');
+  assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|navigator\.share|innerHTML|insertAdjacentHTML|eval\(|console\./);
+  const hosts = [...(code + src('index.html') + src('style.css') + src('sw.js')).matchAll(/https?:\/\/([^/'"`\s)]+)/g)].map(m => m[1]);
+  assert.deepEqual([...new Set(hosts)].filter(h => !['www.instagram.com', 'accountscenter.instagram.com', 'www.w3.org'].includes(h) && !h.includes('(')), []);
+});
+test('privacy: la pagina non può inviare dati', () => {
+  const csp = /Content-Security-Policy" content="([^"]+)"/.exec(src('index.html'))[1];
+  for (const rule of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "script-src 'self'", "base-uri 'none'"]) assert.ok(csp.includes(rule), rule);
+  assert.match(src('index.html'), /name="referrer" content="no-referrer"/);
+  assert.match(src('sw.js'), /ALLOWED\.has/);
+});
+test('nomi che coincidono con parole di JavaScript', () => {
+  const s = applyReport(emptyState(), { followers: { amico: 1 }, following: { constructor: 5, amico: 6 } }, NOW).state;
+  assert.deepEqual(derive(s, NOW).open, ['constructor']);
 });

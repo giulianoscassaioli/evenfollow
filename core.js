@@ -1,4 +1,6 @@
 // Lettura del report e calcoli. Nessun accesso alla rete e nessun DOM.
+const has = Object.hasOwn;
+const MAX_TEXT = 150e6;
 const HANDLE = /^[A-Za-z0-9._]{1,30}$/;
 
 // Il formato cambia tra follower (nome in "value") e seguiti (nome in "title", link con /_u/).
@@ -47,7 +49,13 @@ const parseEither = (text, name) => /\.html$/i.test(name) ? parseHtml(text) : pa
 
 async function inflate(blob) {
   if (typeof DecompressionStream === 'undefined') throw new Error('Questo browser non riesce ad aprire gli ZIP. Aggiornalo, oppure estrai lo ZIP e carica i file JSON.');
-  return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  // Limite contro ZIP costruiti apposta per esaurire la memoria.
+  const reader = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = [];
+  for (let size = 0, r; !(r = await reader.read()).done;) {
+    if ((size += r.value.length) > MAX_TEXT) { await reader.cancel(); throw new Error('Un file del report è troppo grande per essere letto.'); }
+    parts.push(r.value);
+  }
+  return new Blob(parts).text();
 }
 
 // Legge l'indice dello ZIP (anche oltre 4 GB). Il contenuto di un file si apre solo chiamando read().
@@ -111,7 +119,7 @@ const SECTIONS = {
 export function sectionOf(name) {
   const dirs = name.split('/').slice(0, -1);
   const activity = dirs.indexOf('your_instagram_activity');
-  const key = (activity >= 0 && dirs.slice(activity + 1).find(d => d in SECTIONS)) || dirs.find(d => d in SECTIONS);
+  const key = (activity >= 0 && dirs.slice(activity + 1).find(d => has(SECTIONS, d))) || dirs.find(d => has(SECTIONS, d));
   return key ? SECTIONS[key] : 'Altro';
 }
 
@@ -148,7 +156,7 @@ export function applyReport(state, report, now) {
   next.report = { ...report, at: now };
   // L'evento più recente nel report: il report è stato creato almeno in quel momento.
   const madeAfter = Math.max(0, ...Object.values(report.following), ...Object.values(report.followers)) * 1000;
-  const missed = Object.keys(next.done).filter(u => u in report.following && next.done[u] < madeAfter);
+  const missed = Object.keys(next.done).filter(u => has(report.following, u) && next.done[u] < madeAfter);
   for (const u of missed) delete next.done[u];
   next.queue = []; next.opened = null; next.demo = false;
   if (next.goal === null) next.goal = Math.round(Object.keys(report.followers).length * 1.05);
@@ -188,26 +196,26 @@ export function applyChoices(state, c, now) {
 export function derive(state, now) {
   const { followers, following } = state.report;
   const byAge = (a, b) => (following[a] || Infinity) - (following[b] || Infinity) || a.localeCompare(b);
-  const all = Object.keys(following).filter(u => !(u in followers)).sort(byAge);
-  const open = all.filter(u => !(u in state.done) && !(u in state.keep) && !(u in state.skip));
+  const all = Object.keys(following).filter(u => !has(followers, u)).sort(byAge);
+  const open = all.filter(u => !has(state.done, u) && !has(state.keep, u) && !has(state.skip, u));
   const openSet = new Set(open);
   const picked = state.queue.filter(u => openSet.has(u));
   const day = new Date(now).toDateString();
   const times = Object.values(state.done);
-  const count = Object.keys(following).filter(u => !(u in state.done)).length;
+  const count = Object.keys(following).filter(u => !has(state.done, u)).length;
   return {
     open, picked,
     queue: picked.length ? picked : open,
-    keep: all.filter(u => u in state.keep),
-    skip: all.filter(u => u in state.skip),
+    keep: all.filter(u => has(state.keep, u)),
+    skip: all.filter(u => has(state.skip, u)),
     done: Object.keys(state.done).sort((a, b) => state.done[b] - state.done[a]),
     today: times.filter(t => new Date(t).toDateString() === day).length,
     lastHour: times.filter(t => now - t < 3600e3).length,
     following: count,
     followers: Object.keys(followers).length,
     toGoal: Math.max(0, count - state.goal),
-    lost: state.before ? Object.keys(state.before.followers).filter(u => !(u in followers)).sort() : [],
-    gained: state.before ? Object.keys(followers).filter(u => !(u in state.before.followers)).sort() : [],
+    lost: state.before ? Object.keys(state.before.followers).filter(u => !has(followers, u)).sort() : [],
+    gained: state.before ? Object.keys(followers).filter(u => !has(state.before.followers, u)).sort() : [],
   };
 }
 

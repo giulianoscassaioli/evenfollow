@@ -2,6 +2,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:#1b1020;--card:#28192e;--ink:#f8eefa;--mute:#b9a4bf;--line:#3d2a45;--soft:#342239;--main:#ff7a74;--on:#2a0d12;--you:#ff6b66;--them:#ffc845;--ok:#74d6a6;--shadow:none}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+html{overscroll-behavior-y:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 main{max-width:520px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 18px calc(110px + env(safe-area-inset-bottom));outline:0}
 h1,h2,.num,.who,.brand{font-family:ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif;letter-spacing:-.015em}
