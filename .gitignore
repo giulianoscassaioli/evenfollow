@@ -4,3 +4,4 @@
 followers*.json
 following*.json
 connections/
+.claude/

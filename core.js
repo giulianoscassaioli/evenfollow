@@ -24,56 +24,94 @@ async function inflate(blob) {
   return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
 }
 
-// Legge solo i file richiesti, senza caricare tutto lo ZIP in memoria.
-async function readZip(file, wanted) {
-  const bad = () => new Error('Lo ZIP sembra incompleto o danneggiato. Prova a scaricarlo di nuovo.');
-  const tailStart = Math.max(0, file.size - 65557);
-  const tail = new DataView(await file.slice(tailStart).arrayBuffer());
+// Legge l'indice dello ZIP (anche oltre 4 GB). Il contenuto di un file si apre solo chiamando read().
+async function openZip(file) {
+  const bad = () => new Error(`${file.name}: lo ZIP sembra incompleto o danneggiato. Prova a scaricarlo di nuovo.`);
+  const view = async (from, length) => new DataView(await file.slice(from, from + length).arrayBuffer());
+  const u64 = (v, p) => Number(v.getBigUint64(p, true));
+  const tailStart = Math.max(0, file.size - 65577);
+  const tail = await view(tailStart, 65577);
   let end = tail.byteLength - 22;
   while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
   if (end < 0) throw bad();
-  const size = tail.getUint32(end + 12, true), start = tail.getUint32(end + 16, true);
-  if (start === 0xffffffff || start + size > file.size) throw bad();
-  const dir = new DataView(await file.slice(start, start + size).arrayBuffer());
-  const files = [];
+  let size = tail.getUint32(end + 12, true), start = tail.getUint32(end + 16, true);
+  if (end >= 20 && tail.getUint32(end - 20, true) === 0x07064b50) {
+    const big = await view(u64(tail, end - 12), 56);
+    if (big.byteLength < 56 || big.getUint32(0, true) !== 0x06064b50) throw bad();
+    size = u64(big, 40); start = u64(big, 48);
+  }
+  if (start + size > file.size) throw bad();
+  const dir = await view(start, size), entries = [];
   for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
-    const nameLen = dir.getUint16(p + 28, true);
+    const nameLen = dir.getUint16(p + 28, true), extraLen = dir.getUint16(p + 30, true);
     const name = new TextDecoder().decode(new Uint8Array(dir.buffer, p + 46, nameLen));
-    if (wanted(name)) {
-      const method = dir.getUint16(p + 10, true), packed = dir.getUint32(p + 20, true), at = dir.getUint32(p + 42, true);
-      const local = new DataView(await file.slice(at, at + 30).arrayBuffer());
+    const method = dir.getUint16(p + 10, true), full = dir.getUint32(p + 24, true);
+    let packed = dir.getUint32(p + 20, true), at = dir.getUint32(p + 42, true);
+    for (let x = p + 46 + nameLen, stop = x + extraLen; x + 4 <= stop; x += 4 + dir.getUint16(x + 2, true)) {
+      if (dir.getUint16(x, true) !== 1) continue;
+      let v = x + 4;
+      if (full === 0xffffffff) v += 8;
+      if (packed === 0xffffffff) { packed = u64(dir, v); v += 8; }
+      if (at === 0xffffffff) at = u64(dir, v);
+    }
+    if (!name.endsWith('/')) entries.push({ name, read: async () => {
+      const local = await view(at, 30);
+      if (local.byteLength < 30 || local.getUint32(0, true) !== 0x04034b50) throw bad();
       const from = at + 30 + local.getUint16(26, true) + local.getUint16(28, true);
       const body = file.slice(from, from + packed);
-      files.push({ name, text: method === 0 ? await body.text() : await inflate(body) });
-    }
-    p += 46 + nameLen + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+      return method === 0 ? body.text() : inflate(body);
+    } });
+    p += 46 + nameLen + extraLen + dir.getUint16(p + 32, true);
   }
-  return files;
+  return entries;
 }
 
 const base = name => name.split('/').pop();
-const isFollowers = name => /^followers(_\d+)?( ?\(\d+\))?\.json$/.test(base(name));
-const isFollowing = name => /^following( ?\(\d+\))?\.json$/.test(base(name));
-const isHtml = name => /^(followers(_\d+)?|following)\.html$/.test(base(name));
+const inFolder = name => !name.includes('/') || name.includes('followers_and_following/');
+
+// Le parti del report che l'app usa. Per una nuova funzione basta aggiungere qui un'altra voce.
+const SOURCES = {
+  followers: { file: /^followers(_\d+)?( ?\(\d+\))?\.json$/, parse: parseList },
+  following: { file: /^following( ?\(\d+\))?\.json$/, parse: parseList },
+};
+
+// Aree note del report completo. Servono solo a dire cosa c'è: questi file non vengono aperti.
+const SECTIONS = {
+  connections: 'Follower e contatti', messages: 'Messaggi', likes: 'Mi piace', comments: 'Commenti', saved: 'Elementi salvati',
+  story_interactions: 'Interazioni con le storie', media: 'Foto, video e storie', personal_information: 'Informazioni personali',
+  security_and_login_information: 'Accessi e sicurezza', ads_information: 'Inserzioni', logged_information: 'Attività registrate',
+  preferences: 'Preferenze', apps_and_websites_off_of_instagram: 'App e siti web', your_instagram_activity: 'Altre attività',
+};
+export function sectionOf(name) {
+  const dirs = name.split('/').slice(0, -1);
+  const activity = dirs.indexOf('your_instagram_activity');
+  const key = (activity >= 0 && dirs.slice(activity + 1).find(d => d in SECTIONS)) || dirs.find(d => d in SECTIONS);
+  return key ? SECTIONS[key] : 'Altro';
+}
 
 export async function readReport(fileList) {
-  const files = [];
+  const entries = [], sections = {};
   for (const file of fileList) {
-    if (/\.zip$/i.test(file.name)) files.push(...await readZip(file, n => isFollowers(n) || isFollowing(n) || isHtml(n)));
-    else files.push({ name: file.name, text: await file.text() });
+    if (/\.zip$/i.test(file.name)) entries.push(...await openZip(file));
+    else entries.push({ name: file.name, read: () => file.text() });
   }
-  const followers = {}, following = {};
-  let a = false, b = false;
-  for (const f of files) {
-    if (!isFollowers(f.name) && !isFollowing(f.name)) continue;
-    let list;
-    try { list = parseList(JSON.parse(f.text)); } catch { throw new Error(`Non riesco a leggere ${base(f.name)}.`); }
-    if (isFollowers(f.name)) { a = true; Object.assign(followers, list); } else { b = true; Object.assign(following, list); }
+  const report = {};
+  for (const e of entries) {
+    if (e.name.includes('/')) { const s = sectionOf(e.name); sections[s] = (sections[s] || 0) + 1; }
+    if (!inFolder(e.name)) continue;
+    for (const [key, source] of Object.entries(SOURCES)) {
+      if (!source.file.test(base(e.name))) continue;
+      let json;
+      try { json = JSON.parse(await e.read()); } catch (err) {
+        throw err instanceof SyntaxError ? new Error(`Non riesco a leggere ${base(e.name)}.`) : err;
+      }
+      report[key] = Object.assign(report[key] || {}, source.parse(json));
+    }
   }
-  if (!a && !b && files.some(f => isHtml(f.name))) throw new Error('Il report è in formato HTML. Richiedilo di nuovo scegliendo JSON.');
-  if (!a || !b) throw new Error('Mancano follower o seguiti. Nel report seleziona “Follower e persone/Pagine seguite”.');
-  if (!Object.keys(following).length) throw new Error('Il report non contiene account seguiti. Controlla di aver scelto “Sempre” come intervallo di date.');
-  return { followers, following };
+  if (!report.followers && !report.following && entries.some(e => /^(followers(_\d+)?|following)\.html$/.test(base(e.name)))) throw new Error('Il report è in formato HTML. Richiedilo di nuovo scegliendo JSON.');
+  if (!report.followers || !report.following) throw new Error('Mancano follower o seguiti. Se il report è diviso in più ZIP, selezionali tutti insieme.');
+  if (!Object.keys(report.following).length) throw new Error('Il report non contiene account seguiti. Controlla di aver scelto “Sempre” come intervallo di date.');
+  return { ...report, sections };
 }
 
 export const emptyState = () => ({ v: 1, report: null, before: null, keep: {}, skip: {}, done: {}, queue: [], opened: null, limit: 50, goal: null, demo: false });

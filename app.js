@@ -56,9 +56,9 @@ const guide = () => h('section', { class: 'card' },
   h('ol', { class: 'steps' },
     h('li', {}, 'Apri la pagina di esportazione e scegli “Crea esportazione”, poi il tuo profilo Instagram.'),
     h('li', {}, 'Scegli “Esporta sul dispositivo”.'),
-    h('li', {}, 'In “Personalizza informazioni” lascia solo “Follower e persone/Pagine seguite”.'),
+    h('li', {}, 'In “Personalizza informazioni” puoi lasciare tutto. Se ti bastano i follower, scegli solo “Follower e persone/Pagine seguite”: il file arriva prima ed è più leggero.'),
     h('li', {}, 'Imposta l’intervallo su “Sempre” e il formato su “JSON”.'),
-    h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui.')),
+    h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui. Se sono più di uno, selezionali tutti insieme.')),
   h('a', { class: 'btn wide', href: EXPORT_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Apri la pagina di Instagram'));
 
 function welcome() {
@@ -151,12 +151,21 @@ function news(d) {
     h('p', { class: 'mute small' }, 'Chi ha cambiato nome o disattivato l’account può comparire qui.')];
 }
 
+function contents() {
+  const found = Object.entries(state.report.sections || {}).sort((a, b) => b[1] - a[1]);
+  if (!found.length) return null;
+  return h('section', { class: 'card' }, h('h2', {}, 'Cosa contiene il report'),
+    h('p', { class: 'mute small' }, 'Per ora IGManager usa solo follower e seguiti. Gli altri file non vengono aperti né salvati.'),
+    h('ul', { class: 'list plain' }, found.map(([name, n]) => h('li', {}, h('span', {}, name), h('span', { class: 'mute' }, many(n, 'file', 'file'))))));
+}
+
 function report() {
   const number = (label, key, min, max) => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'number', inputmode: 'numeric', min, max, value: state[key],
     onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; save(); toast('Salvato'); } }));
   return [h('h1', {}, 'Report e impostazioni'), notice(),
     h('section', { class: 'card' }, h('h2', {}, state.demo ? 'Dati finti' : `Caricato il ${since(state.report.at / 1000)}`),
       h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano.'), upload('Carica un nuovo report')),
+    contents(),
     h('section', { class: 'card' }, number('Quanti account vuoi seguire', 'goal', 0, 7500), number('Limite al giorno', 'limit', 1, 100),
       h('p', { class: 'mute small' }, 'Instagram non pubblica un limite preciso. Se ricevi un avviso, fermati per qualche giorno.')),
     guide(),

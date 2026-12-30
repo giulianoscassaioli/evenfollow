@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readReport, applyReport, derive, emptyState } from '../core.js';
+import { readReport, sectionOf, applyReport, derive, emptyState } from '../core.js';
 
 const er = (u, t) => ({ title: '', string_list_data: [{ href: `https://www.instagram.com/${u}`, value: u, timestamp: t }] });
 const ing = (u, t) => ({ title: u, string_list_data: [{ href: `https://www.instagram.com/_u/${u}`, timestamp: t }] });
@@ -23,7 +23,7 @@ const good = { 'followers_1.json': JSON.stringify([er('amico', 100)]), 'follower
 
 for (const flags of [[], ['-0']]) test(`legge lo ZIP ${flags}`, async () => {
   const r = await readReport([zip(good, flags)]);
-  assert.deepEqual(r, { followers: { amico: 100, nuova: 300 }, following: { recente: 250, amico: 90, vecchio: 50 } });
+  assert.deepEqual({ followers: r.followers, following: r.following }, { followers: { amico: 100, nuova: 300 }, following: { recente: 250, amico: 90, vecchio: 50 } });
 });
 test('errori chiari', async () => {
   await assert.rejects(readReport([zip({ 'following.html': 'x', 'followers_1.html': 'x' })]), /HTML/);
@@ -46,4 +46,35 @@ test('nuovo report: sfuggiti e chi ha smesso', async () => {
   assert.deepEqual(out.missed, ['vecchio']);
   assert.ok('recente' in out.state.done && 'amico' in out.state.keep);
   assert.deepEqual(derive(out.state, NOW).lost, ['amico']);
+});
+
+// ZIP64 costruito a mano: i campi a 32 bit sono pieni e i valori veri stanno nei campi estesi.
+function zip64(files) {
+  const parts = [], dirs = []; let at = 0;
+  const b = (n, f) => { const x = Buffer.alloc(n); f(x); return x; };
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name), d = Buffer.from(text), pos = at;
+    const local = b(30, x => { x.writeUInt32LE(0x04034b50, 0); x.writeUInt16LE(n.length, 26); });
+    parts.push(local, n, d); at += 30 + n.length + d.length;
+    dirs.push(b(46, x => { x.writeUInt32LE(0x02014b50, 0); x.writeUInt32LE(0xffffffff, 20); x.writeUInt32LE(0xffffffff, 24); x.writeUInt16LE(n.length, 28); x.writeUInt16LE(28, 30); x.writeUInt32LE(0xffffffff, 42); }), n,
+      b(28, x => { x.writeUInt16LE(1, 0); x.writeUInt16LE(24, 2); x.writeBigUInt64LE(BigInt(d.length), 4); x.writeBigUInt64LE(BigInt(d.length), 12); x.writeBigUInt64LE(BigInt(pos), 20); }));
+  }
+  const dir = Buffer.concat(dirs), end64 = at + dir.length;
+  return new File([...parts, dir,
+    b(56, x => { x.writeUInt32LE(0x06064b50, 0); x.writeBigUInt64LE(BigInt(dir.length), 40); x.writeBigUInt64LE(BigInt(at), 48); }),
+    b(20, x => { x.writeUInt32LE(0x07064b50, 0); x.writeBigUInt64LE(BigInt(end64), 8); }),
+    b(22, x => { x.writeUInt32LE(0x06054b50, 0); x.writeUInt32LE(0xffffffff, 12); x.writeUInt32LE(0xffffffff, 16); })], 'grande.zip');
+}
+const P = 'connections/followers_and_following/';
+test('ZIP oltre 4 GB (formato ZIP64)', async () => {
+  const r = await readReport([zip64({ [P + 'followers_1.json']: good['followers_1.json'], [P + 'following.json']: good['following.json'] })]);
+  assert.deepEqual(r.followers, { amico: 100 });
+  assert.equal(Object.keys(r.following).length, 3);
+});
+test('report completo diviso in più ZIP, senza aprire il resto', async () => {
+  const r = await readReport([
+    zip64({ 'media/posts/a.jpg': 'x', 'your_instagram_activity/messages/inbox/tizio/message_1.json': 'NON JSON', 'your_instagram_activity/altro/following.json': 'NON JSON', [P + 'followers_1.json']: good['followers_1.json'] }),
+    zip64({ [P + 'following.json']: good['following.json'], 'media/posts/b.jpg': 'x' })]);
+  assert.deepEqual(r.sections, { 'Foto, video e storie': 2, 'Messaggi': 1, 'Altre attività': 1, 'Follower e contatti': 2 });
+  assert.equal(sectionOf('instagram-x/your_instagram_activity/likes/liked_posts.json'), 'Mi piace');
 });
