@@ -1,5 +1,7 @@
 # EvenFollow
 
+[![Tests](https://github.com/giulianoscassaioli/evenfollow/actions/workflows/test.yml/badge.svg)](https://github.com/giulianoscassaioli/evenfollow/actions/workflows/test.yml)
+
 **Find who doesn't follow you back on Instagram, and who you follow but never interact with.** Private, anonymous and free: your data never leaves your device.
 
 **[Try it live](https://evenfollow.pages.dev)**, no report needed: tap *View an example*.
