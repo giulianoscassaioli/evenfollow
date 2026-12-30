@@ -19,6 +19,32 @@ export function parseList(json) {
   return out;
 }
 
+// Nel formato HTML le date sono testo nella lingua dell'account: qui bastano le prime lettere del mese.
+const MONTHS = [/^(jan|gen|ene|jän)/, /^(feb|fév|fev)/, /^(mar|mär)/, /^(apr|abr|avr)/, /^(may|mag|mai)/, /^(jun|giu|juin)/, /^(jul|lug|juil)/, /^(aug|ago|aoû)/, /^(sep|set)/, /^(oct|ott|okt|out)/, /^(nov)/, /^(dec|dic|déc|dez)/];
+export function parseDate(text) {
+  const a = /(\p{L}{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/u.exec(text), b = /(\d{1,2})\.?\s+(?:de\s+)?(\p{L}{3,})\.?,?\s+(?:de\s+)?(\d{4})/u.exec(text);
+  const [word, day, year] = a ? [a[1], a[2], a[3]] : b ? [b[2], b[1], b[3]] : [];
+  const month = word ? MONTHS.findIndex(m => m.test(word.toLowerCase())) : -1;
+  if (month < 0) return 0;
+  const clock = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?\.?m?/i.exec(text.slice((a || b).index + (a || b)[0].length));
+  let hour = clock ? Number(clock[1]) : 12;
+  if (clock?.[3]) hour = hour % 12 + (clock[3].toLowerCase() === 'p' ? 12 : 0);
+  return Math.floor(new Date(Number(year), month, Number(day), hour, clock ? Number(clock[2]) : 0).getTime() / 1000);
+}
+
+// Ogni account è un link al profilo; la data è nel testo che segue, prima del link successivo.
+export function parseHtml(html) {
+  const link = /<a\b[^>]*href="https?:\/\/(?:www\.)?instagram\.com\/(?:_u\/)?([A-Za-z0-9._]{1,30})\/?(?:\?[^"]*)?"[^>]*>[\s\S]*?<\/a>/gi;
+  const found = [...html.matchAll(link)], out = {};
+  found.forEach((m, i) => {
+    const rest = html.slice(m.index + m[0].length, found[i + 1]?.index ?? html.length);
+    out[m[1].toLowerCase()] = parseDate(rest.replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, ' '));
+  });
+  return out;
+}
+
+const parseEither = (text, name) => /\.html$/i.test(name) ? parseHtml(text) : parseList(JSON.parse(text));
+
 async function inflate(blob) {
   if (typeof DecompressionStream === 'undefined') throw new Error('Questo browser non riesce ad aprire gli ZIP. Aggiornalo, oppure estrai lo ZIP e carica i file JSON.');
   return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
@@ -71,8 +97,8 @@ const inFolder = name => !name.includes('/') || name.includes('followers_and_fol
 
 // Le parti del report che l'app usa. Per una nuova funzione basta aggiungere qui un'altra voce.
 const SOURCES = {
-  followers: { file: /^followers(_\d+)?( ?\(\d+\))?\.json$/, parse: parseList },
-  following: { file: /^following( ?\(\d+\))?\.json$/, parse: parseList },
+  followers: { file: /^followers(_\d+)?( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
+  following: { file: /^following( ?\(\d+\))?\.(json|html)$/, parse: parseEither },
 };
 
 // Aree note del report completo. Servono solo a dire cosa c'è: questi file non vengono aperti.
@@ -101,14 +127,14 @@ export async function readReport(fileList) {
     if (!inFolder(e.name)) continue;
     for (const [key, source] of Object.entries(SOURCES)) {
       if (!source.file.test(base(e.name))) continue;
-      let json;
-      try { json = JSON.parse(await e.read()); } catch (err) {
+      let list;
+      try { list = source.parse(await e.read(), e.name); } catch (err) {
         throw err instanceof SyntaxError ? new Error(`Non riesco a leggere ${base(e.name)}.`) : err;
       }
-      report[key] = Object.assign(report[key] || {}, source.parse(json));
+      const into = report[key] ||= {};
+      for (const [u, t] of Object.entries(list)) into[u] = t || into[u] || 0;
     }
   }
-  if (!report.followers && !report.following && entries.some(e => /^(followers(_\d+)?|following)\.html$/.test(base(e.name)))) throw new Error('Il report è in formato HTML. Richiedilo di nuovo scegliendo JSON.');
   if (!report.followers || !report.following) throw new Error('Mancano follower o seguiti. Se il report è diviso in più ZIP, selezionali tutti insieme.');
   if (!Object.keys(report.following).length) throw new Error('Il report non contiene account seguiti. Controlla di aver scelto “Sempre” come intervallo di date.');
   return { ...report, sections };

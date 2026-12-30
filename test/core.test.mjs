@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readReport, sectionOf, applyReport, derive, emptyState } from '../core.js';
+import { readReport, sectionOf, parseDate, applyReport, derive, emptyState } from '../core.js';
 
 const er = (u, t) => ({ title: '', string_list_data: [{ href: `https://www.instagram.com/${u}`, value: u, timestamp: t }] });
 const ing = (u, t) => ({ title: u, string_list_data: [{ href: `https://www.instagram.com/_u/${u}`, timestamp: t }] });
@@ -26,7 +26,7 @@ for (const flags of [[], ['-0']]) test(`legge lo ZIP ${flags}`, async () => {
   assert.deepEqual({ followers: r.followers, following: r.following }, { followers: { amico: 100, nuova: 300 }, following: { recente: 250, amico: 90, vecchio: 50 } });
 });
 test('errori chiari', async () => {
-  await assert.rejects(readReport([zip({ 'following.html': 'x', 'followers_1.html': 'x' })]), /HTML/);
+  await assert.rejects(readReport([zip({ 'following.html': 'x', 'followers_1.html': 'x' })]), /non contiene/);
   await assert.rejects(readReport([zip({ 'following.json': good['following.json'] })]), /Mancano/);
   await assert.rejects(readReport([new File(['no'], 'a.zip')]), /danneggiato/);
 });
@@ -77,4 +77,22 @@ test('report completo diviso in più ZIP, senza aprire il resto', async () => {
     zip64({ [P + 'following.json']: good['following.json'], 'media/posts/b.jpg': 'x' })]);
   assert.deepEqual(r.sections, { 'Foto, video e storie': 2, 'Messaggi': 1, 'Altre attività': 1, 'Follower e contatti': 2 });
   assert.equal(sectionOf('instagram-x/your_instagram_activity/likes/liked_posts.json'), 'Mi piace');
+});
+
+const day = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${d.getHours()}:${d.getMinutes()}`; };
+test('date del formato HTML in più lingue', () => {
+  assert.equal(day(parseDate('Mar 20, 2013 8:05 pm')), '2013-3-20 20:5');
+  assert.equal(day(parseDate('dic 9, 2015 12:30 am')), '2015-12-9 0:30');
+  assert.equal(day(parseDate('29 dicembre 2026, 17:05')), '2026-12-29 17:5');
+  assert.equal(day(parseDate('5 de mayo de 2020 9:00')), '2020-5-5 9:0');
+  assert.equal(parseDate('03/04/2020'), 0);
+  assert.equal(parseDate(''), 0);
+});
+test('legge il report HTML', async () => {
+  const page = rows => `<html><head><style>a{color:red}</style></head><body><a href="../../index.html">Home</a><a href="https://www.instagram.com/">Instagram</a>${rows}</body></html>`;
+  const r = await readReport([zip({
+    'followers_1.html': page('<div><div><a target="_blank" href="https://www.instagram.com/amico">amico</a></div><div>Jul 9, 2014 3:12 pm</div></div>'),
+    'following.html': page('<div><h2>Vecchio.1</h2><div><a target="_blank" href="https://www.instagram.com/_u/Vecchio.1">https://www.instagram.com/_u/Vecchio.1</a></div><div>mar 20, 2013 8:05 am</div></div><div><h2>amico</h2><a href="https://www.instagram.com/_u/amico">x</a><div>lug 9, 2014 3:12 pm</div></div>') })]);
+  assert.deepEqual(Object.keys(r.followers), ['amico']);
+  assert.deepEqual(Object.entries(r.following).map(([u, t]) => [u, day(t)]), [['vecchio.1', '2013-3-20 8:5'], ['amico', '2014-7-9 15:12']]);
 });

@@ -2,6 +2,8 @@
 # Report di Instagram: non vanno mai pubblicati
 *.zip
 followers*.json
+followers*.html
 following*.json
+following*.html
 connections/
 .claude/

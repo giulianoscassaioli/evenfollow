@@ -57,7 +57,7 @@ const guide = () => h('section', { class: 'card' },
     h('li', {}, 'Apri la pagina di esportazione e scegli “Crea esportazione”, poi il tuo profilo Instagram.'),
     h('li', {}, 'Scegli “Esporta sul dispositivo”.'),
     h('li', {}, 'In “Personalizza informazioni” puoi lasciare tutto. Se ti bastano i follower, scegli solo “Follower e persone/Pagine seguite”: il file arriva prima ed è più leggero.'),
-    h('li', {}, 'Imposta l’intervallo su “Sempre” e il formato su “JSON”.'),
+    h('li', {}, 'Imposta l’intervallo su “Sempre”. Come formato vanno bene sia JSON sia HTML: JSON ha le date più precise.'),
     h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui. Se sono più di uno, selezionali tutti insieme.')),
   h('a', { class: 'btn wide', href: EXPORT_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Apri la pagina di Instagram'));
 
@@ -197,6 +197,8 @@ $('file').addEventListener('change', async e => {
     const { state: next, missed } = applyReport(state.demo ? emptyState() : state, r, Date.now());
     state = next; busy = false;
     if (missed.length) message = { text: `${many(missed.length, 'account che avevi segnato come tolto risulta ancora seguito: è tornato', 'account che avevi segnato come tolti risultano ancora seguiti: sono tornati')} nella lista.` };
+    const undated = Object.values(r.following).filter(t => !t).length;
+    if (undated) message = { text: `${message ? message.text + ' ' : ''}Non riesco a leggere la data di ${many(undated, 'account', 'account')}: li trovi in fondo alla lista.` };
     save(); go('oggi'); toast('Report caricato');
   } catch (err) { busy = false; message = { error: true, text: err.message }; render(); scrollTo(0, 0); }
 });
