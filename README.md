@@ -8,11 +8,19 @@ Web app che legge il report ufficiale di Instagram (completo o solo follower, JS
 
 Progetto indipendente, non affiliato a Instagram o Meta.
 
-## Avvio
+Funziona nei browser aggiornati su Mac, Windows, iPhone e Android.
 
-    python3 -m http.server 8123 --bind 127.0.0.1
+## Avvio in locale
 
-Poi apri http://localhost:8123
+Serve Python 3. Il browser si apre da solo su http://localhost:8123
+
+Mac e Linux:
+
+    python3 serve.py
+
+Windows:
+
+    py serve.py
 
 ## Test
 

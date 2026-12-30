@@ -1,28 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { readReport, sectionOf, parseDate, applyReport, derive, emptyState } from '../core.js';
 
 const er = (u, t) => ({ title: '', string_list_data: [{ href: `https://www.instagram.com/${u}`, value: u, timestamp: t }] });
 const ing = (u, t) => ({ title: u, string_list_data: [{ href: `https://www.instagram.com/_u/${u}`, timestamp: t }] });
 const NOW = new Date('2026-12-30T12:00:00').getTime();
 
-function zip(files, flags = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'igm-'));
-  mkdirSync(join(dir, 'connections/followers_and_following'), { recursive: true });
-  for (const [n, c] of Object.entries(files)) writeFileSync(join(dir, 'connections/followers_and_following', n), c);
-  execFileSync('zip', ['-qr', ...flags, 'r.zip', 'connections'], { cwd: dir });
-  return new File([readFileSync(join(dir, 'r.zip'))], 'instagram.zip');
+const b = (n, f) => { const x = Buffer.alloc(n); f(x); return x; };
+function zip(files, method = 8) {
+  const parts = [], dirs = []; let at = 0;
+  for (const [file, text] of Object.entries(files)) {
+    const n = Buffer.from('connections/followers_and_following/' + file), d = method ? deflateRawSync(text) : Buffer.from(text), pos = at;
+    parts.push(b(30, x => { x.writeUInt32LE(0x04034b50, 0); x.writeUInt16LE(method, 8); x.writeUInt16LE(n.length, 26); }), n, d);
+    at += 30 + n.length + d.length;
+    dirs.push(b(46, x => { x.writeUInt32LE(0x02014b50, 0); x.writeUInt16LE(method, 10); x.writeUInt32LE(d.length, 20); x.writeUInt32LE(Buffer.byteLength(text), 24); x.writeUInt16LE(n.length, 28); x.writeUInt32LE(pos, 42); }), n);
+  }
+  const dir = Buffer.concat(dirs);
+  return new File([...parts, dir, b(22, x => { x.writeUInt32LE(0x06054b50, 0); x.writeUInt32LE(dir.length, 12); x.writeUInt32LE(at, 16); })], 'instagram.zip');
 }
 const good = { 'followers_1.json': JSON.stringify([er('amico', 100)]), 'followers_2.json': JSON.stringify([er('nuova', 300)]),
   'following.json': JSON.stringify({ relationships_following: [ing('recente', 250), ing('amico', 90), ing('vecchio', 50)] }),
   'blocked_profiles.json': '{"x":[]}' };
 
-for (const flags of [[], ['-0']]) test(`legge lo ZIP ${flags}`, async () => {
-  const r = await readReport([zip(good, flags)]);
+for (const method of [8, 0]) test(`legge lo ZIP, metodo ${method}`, async () => {
+  const r = await readReport([zip(good, method)]);
   assert.deepEqual({ followers: r.followers, following: r.following }, { followers: { amico: 100, nuova: 300 }, following: { recente: 250, amico: 90, vecchio: 50 } });
 });
 test('errori chiari', async () => {
@@ -51,7 +53,6 @@ test('nuovo report: sfuggiti e chi ha smesso', async () => {
 // ZIP64 costruito a mano: i campi a 32 bit sono pieni e i valori veri stanno nei campi estesi.
 function zip64(files) {
   const parts = [], dirs = []; let at = 0;
-  const b = (n, f) => { const x = Buffer.alloc(n); f(x); return x; };
   for (const [name, text] of Object.entries(files)) {
     const n = Buffer.from(name), d = Buffer.from(text), pos = at;
     const local = b(30, x => { x.writeUInt32LE(0x04034b50, 0); x.writeUInt16LE(n.length, 26); });
