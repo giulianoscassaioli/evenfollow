@@ -88,6 +88,10 @@ Requires Node 20 or later:
 
 On Cloudflare Pages: build command `sh build.sh`, output directory `dist`.
 
+## License
+
+All rights reserved. You can read the code, but you can't copy, reuse or redistribute it, or use it with AI tools to reproduce the project. See [LICENSE](LICENSE).
+
 ---
 
 Independent project, not affiliated with, endorsed or sponsored by Instagram or Meta.
