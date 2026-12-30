@@ -88,6 +88,10 @@ Requires Node 20 or later:
 
 On Cloudflare Pages: build command `sh build.sh`, output directory `dist`.
 
+## Contributing
+
+Contributions are welcome through pull requests, and each one needs the owner's approval. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 All rights reserved. You can read the code, but you can't copy, reuse or redistribute it, or use it with AI tools to reproduce the project. See [LICENSE](LICENSE).

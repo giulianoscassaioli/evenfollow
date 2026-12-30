@@ -7,9 +7,12 @@ be read and evaluated, for example as part of a portfolio.
 You may:
 - view the source code on GitHub;
 - use the official app at https://evenfollow.pages.dev;
-- run an unmodified copy on your own device, only to evaluate it.
+- run an unmodified copy on your own device, only to evaluate it;
+- fork the repository on GitHub and modify that fork, only to prepare and
+  submit a contribution to this project.
 
-Without prior written permission from the copyright holder, you may not:
+Apart from the uses listed above, without prior written permission from the
+copyright holder you may not:
 - copy, modify, publish, distribute, sublicense, sell or host the code or any
   part of it;
 - use the code or any part of it in another project, commercial or not;
@@ -19,6 +22,11 @@ Without prior written permission from the copyright holder, you may not:
   models, or as input to AI tools in order to reproduce or imitate this project;
 - use the EvenFollow name or logo in a way that suggests a connection with this
   project.
+
+Contributions: by submitting a contribution you confirm that you have the right
+to do so. You keep the copyright in it and grant the copyright holder a
+perpetual, worldwide, non-exclusive, royalty-free and irrevocable licence to
+use, modify, distribute, sublicense and relicense it as part of this project.
 
 These terms do not limit rights that cannot be excluded by law, or the rights
 that GitHub's Terms of Service grant to GitHub and its users, such as viewing
