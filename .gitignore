@@ -1,0 +1,6 @@
+.DS_Store
+# Report di Instagram: non vanno mai pubblicati
+*.zip
+followers*.json
+following*.json
+connections/
