@@ -6,7 +6,6 @@ followers*.html
 following*.json
 following*.html
 connections/
-.claude/
 igmanager-scelte*.json
 evenfollow-choices*.json
 dist/
