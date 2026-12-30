@@ -1,4 +1,4 @@
-import { readReport, applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState, demoReport } from './core.js';
+import { readReport, applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState } from './core.js';
 
 const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 const $ = id => document.getElementById(id);
@@ -73,8 +73,7 @@ function welcome() {
     h('h1', {}, 'Chi segui, ti segue?'),
     h('p', { class: 'mute' }, 'Carica il report di Instagram e scopri chi non ricambia, partendo da chi segui da più tempo.'),
     notice(),
-    h('div', { class: 'stack' }, upload('Carica il report'),
-      h('button', { class: 'wide', onclick: startDemo }, 'Prova con dati finti')),
+    h('div', { class: 'stack' }, upload('Carica il report')),
     h('p', { class: 'mute small' }, 'Niente password e niente iscrizione. Il report non viene inviato a nessuno e i dati spariscono quando chiudi la pagina.'),
     guide(), privacy()];
 }
@@ -106,7 +105,6 @@ function mark(kind, u, text) {
 
 function today(d) {
   const u = d.queue[0], out = [balance(d), notice()];
-  if (state.demo) out.push(h('div', { class: 'note' }, h('p', {}, 'Stai usando dati finti: i profili non esistono.'), upload('Carica il tuo report', 'wide')));
   out.push(h('div', { class: 'top' }, h('h2', {}, d.picked.length ? `Scelti da te: ${fmt(d.picked.length)}` : 'Il prossimo'),
     h('span', { class: 'pill' }, `Oggi ${d.today} di ${state.limit}`)));
   if (!u) return [...out, h('div', { class: 'card' }, h('h2', {}, 'Lista finita'), h('p', { class: 'mute' }, 'Non resta nessuno da valutare. Trovi protetti e saltati nella Lista.'))];
@@ -189,7 +187,7 @@ function report() {
   const number = (label, key, min, max) => h('label', { class: 'field' }, h('span', {}, label), h('input', { type: 'number', inputmode: 'numeric', min, max, value: state[key],
     onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; toast('Salvato'); } }));
   return [h('h1', {}, 'Report e impostazioni'), notice(),
-    h('section', { class: 'card' }, h('h2', {}, state.demo ? 'Dati finti' : `Caricato il ${since(state.report.at / 1000)}`),
+    h('section', { class: 'card' }, h('h2', {}, `Caricato il ${since(state.report.at / 1000)}`),
       h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano finché la pagina è aperta.'), upload('Carica un nuovo report')),
     contents(),
     h('section', { class: 'card' }, number('Quanti account vuoi seguire', 'goal', 0, 7500), number('Limite al giorno', 'limit', 1, 100),
@@ -213,16 +211,13 @@ function render() {
     svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: icons[k] })), n)));
 }
 
-function startDemo() {
-  state = applyReport(emptyState(), demoReport(Date.now()), Date.now()).state; state.demo = true; message = null; go('oggi');
-}
 $('file').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
   if (!files.length) return;
   busy = true; message = null; render();
   try {
     const { choices, rest } = await splitFiles(files);
-    let next = state.demo ? emptyState() : state, missed = [];
+    let next = state, missed = [];
     const r = rest.length ? await readReport(rest) : next.report;
     if (choices) ({ state: next, missed } = applyChoices(next, choices, Date.now()));
     if (rest.length) ({ state: next, missed } = applyReport(next, r, Date.now()));

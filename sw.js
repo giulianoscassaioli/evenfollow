@@ -1,5 +1,5 @@
 // Rete prima, copia salvata quando sei offline. Si salvano solo i file dell'app elencati qui, mai i dati dell'utente.
-const CACHE = 'igmanager-7';
+const CACHE = 'igmanager-8';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const ALLOWED = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

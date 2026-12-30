@@ -180,7 +180,7 @@ export async function readReport(fileList) {
   return { followers, following, pending, unfollowed, activity, sections };
 }
 
-export const emptyState = () => ({ v: 1, report: null, before: null, keep: {}, skip: {}, done: {}, queue: [], opened: null, limit: 50, goal: null, demo: false });
+export const emptyState = () => ({ v: 1, report: null, before: null, keep: {}, skip: {}, done: {}, queue: [], opened: null, limit: 50, goal: null });
 
 export function applyReport(state, report, now) {
   const next = structuredClone(state);
@@ -190,7 +190,7 @@ export function applyReport(state, report, now) {
   const madeAfter = Math.max(0, ...Object.values(report.following), ...Object.values(report.followers), ...Object.values(report.unfollowed || {}), ...Object.values(report.activity || {})) * 1000;
   const missed = Object.keys(next.done).filter(u => has(report.following, u) && next.done[u] < madeAfter);
   for (const u of missed) delete next.done[u];
-  next.queue = []; next.opened = null; next.demo = false;
+  next.queue = []; next.opened = null;
   if (next.goal === null) next.goal = Math.round(Object.keys(report.followers).length * 1.05);
   return { state: next, missed };
 }
@@ -255,22 +255,4 @@ export function derive(state, now) {
     lost: state.before ? Object.keys(state.before.followers).filter(u => !has(followers, u)).sort() : [],
     gained: state.before ? Object.keys(followers).filter(u => !has(state.before.followers, u)).sort() : [],
   };
-}
-
-export function demoReport(now) {
-  const a = ['luna', 'marco', 'giada', 'nico', 'sole', 'teo', 'ambra', 'leo', 'iris', 'dario', 'nina', 'elio'];
-  const b = ['prova', 'demo', 'esempio', 'finto', 'test'];
-  const followers = {}, following = {};
-  const sec = now / 1000;
-  for (let i = 0; i < 180; i++) {
-    const name = `${a[i % 12]}_${b[i % 5]}_${i + 1}`;
-    const t = Math.round(sec - (180 - i) * 86400 * 22 - (i % 7) * 40000);
-    if (i % 5 !== 0) following[name] = t;
-    if (i % 5 === 0 || i % 3 === 0) followers[name] = t + 90000;
-  }
-  const names = Object.keys(following), pick = (n, k) => names.filter((_, i) => i % n === k);
-  const activity = Object.fromEntries(pick(2, 0).map((u, i) => [u, Math.round(sec - i * 86400 * 9)]));
-  const pending = { richiesta_demo_1: Math.round(sec - 86400 * 900), richiesta_demo_2: Math.round(sec - 86400 * 200) };
-  const unfollowed = { tolto_demo_1: Math.round(sec - 86400 * 3) };
-  return { followers, following, activity, pending, unfollowed };
 }
