@@ -107,7 +107,7 @@ function today(d) {
   const u = d.queue[0], out = [balance(d), notice()];
   out.push(h('div', { class: 'top' }, h('h2', {}, d.picked.length ? `Scelti da te: ${fmt(d.picked.length)}` : 'Il prossimo'),
     h('span', { class: 'pill' }, `Oggi ${d.today} di ${state.limit}`)));
-  if (!u) return [...out, h('div', { class: 'card' }, h('h2', {}, 'Lista finita'), h('p', { class: 'mute' }, 'Non resta nessuno da valutare. Trovi protetti e saltati nella Lista.'))];
+  if (!u) return [...out, h('div', { class: 'card' }, h('h2', {}, 'Lista finita'), h('p', { class: 'mute' }, 'Non resta nessuno da valutare. Trovi quelli da tenere e i saltati nella Lista.'))];
   if (d.today >= state.limit) return [...out, h('div', { class: 'card' }, h('h2', {}, 'Per oggi basta così'), h('p', { class: 'mute' }, 'Hai raggiunto il limite che ti sei dato. Riprendi domani: troppi unfollow ravvicinati possono portare a un blocco.'))];
   if (d.lastHour >= 15) out.push(h('div', { class: 'note' }, h('p', {}, `Ne hai tolti ${d.lastHour} nell’ultima ora. Meglio fare una pausa prima di continuare.`)));
   const opened = state.opened === u, date = since(state.report.following[u]);
@@ -121,7 +121,7 @@ function today(d) {
     activityOf(u) && h('p', { class: 'mute small' }, activityOf(u)),
     h('div', { class: 'stack' }, ...(opened ? [done('main'), link('')] : [link('main'), done('')]),
       h('div', { class: 'row' },
-        h('button', { class: 'quiet', onclick: () => mark('keep', u, `${u}: protetto`) }, 'Tienilo'),
+        h('button', { class: 'quiet', onclick: () => mark('keep', u, `${u}: da tenere`) }, 'Tieni'),
         h('button', { class: 'quiet', onclick: () => mark('skip', u, `${u}: saltato`) }, 'Salta')))));
   out.push(h('p', { class: 'mute small' }, 'Su Instagram tocca “Segui già”, poi “Non seguire più”. IGManager non può farlo al posto tuo e non controlla se l’hai fatto.'));
   if (d.today || d.keep.length) out.push(h('button', { class: 'wide', onclick: saveChoices }, 'Salva le scelte in un file'),
@@ -130,14 +130,14 @@ function today(d) {
   return out;
 }
 
-const names = { open: 'Da valutare', keep: 'Protetti', skip: 'Saltati', done: 'Tolti' };
+const names = { open: 'Da valutare', keep: 'Da tenere', skip: 'Saltati', done: 'Tolti' };
 function list(d) {
   const box = h('div'), bar = h('div', { class: 'dock' });
   const search = h('input', { type: 'search', placeholder: 'Cerca un nome', 'aria-label': 'Cerca un nome', value: query, autocapitalize: 'none', autocomplete: 'off', oninput: e => { query = e.target.value; rows(); } });
   const setMany = (kind, text) => { const n = [...selected]; change(() => { for (const u of n) state[kind][u] = Date.now(); state.queue = state.queue.filter(u => !selected.has(u)); selected.clear(); }, `${many(n.length, 'account', 'account')}: ${text}`); };
   const actions = () => { if (selected.size) $('toast').replaceChildren(); bar.replaceChildren(...(selected.size ? [h('div', { class: 'actions' }, h('p', {}, many(selected.size, 'selezionato', 'selezionati')),
     h('div', { class: 'row' },
-      h('button', { onclick: () => setMany('keep', 'protetti') }, 'Proteggi'),
+      h('button', { onclick: () => setMany('keep', 'da tenere') }, 'Tieni'),
       h('button', { class: 'main', onclick: () => { const q = d.open.filter(u => selected.has(u)); state.queue = q; state.opened = null; go('oggi'); } }, 'Inizia')))] : [])); };
   function rows() {
     const q = query.trim().toLowerCase().replace(/^@/, ''), found = (filter === 'open' && onlySilent && d.silent ? d.silent : d[filter]).filter(u => u.includes(q));
@@ -151,7 +151,7 @@ function list(d) {
   }
   rows(); actions();
   return [h('h1', {}, 'Chi non ricambia'),
-    h('p', { class: 'mute' }, filter === 'open' ? 'Dal più vecchio al più nuovo. Seleziona chi vuoi togliere, poi tocca Inizia.' : filter === 'keep' ? 'Queste persone non ti verranno più proposte.' : filter === 'skip' ? 'Le hai rimandate o il profilo non si apriva.' : 'Li hai segnati come tolti.'),
+    h('p', { class: 'mute' }, filter === 'open' ? 'Dal più vecchio al più nuovo. Seleziona chi vuoi togliere, poi tocca Inizia.' : filter === 'keep' ? 'Vuoi continuare a seguirli anche se non ricambiano: non ti verranno più proposti.' : filter === 'skip' ? 'Le hai rimandate o il profilo non si apriva.' : 'Li hai segnati come tolti.'),
     search,
     h('div', { class: 'chips' }, Object.entries(names).map(([k, n]) => h('button', { 'aria-pressed': String(filter === k), onclick: () => { filter = k; selected.clear(); render(); } }, `${n} ${fmt(d[k].length)}`))),
     ...(filter === 'open' && d.silent ? [h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: onlySilent, onchange: e => { onlySilent = e.target.checked; selected.clear(); render(); } }),
@@ -188,7 +188,7 @@ function report() {
     onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; toast('Salvato'); } }));
   return [h('h1', {}, 'Report e impostazioni'), notice(),
     h('section', { class: 'card' }, h('h2', {}, `Caricato il ${since(state.report.at / 1000)}`),
-      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano finché la pagina è aperta.'), upload('Carica un nuovo report')),
+      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Le tue scelte (da tenere, saltati e tolti) restano finché la pagina è aperta.'), upload('Carica un nuovo report')),
     contents(),
     h('section', { class: 'card' }, number('Quanti account vuoi seguire', 'goal', 0, 7500), number('Limite al giorno', 'limit', 1, 100),
       h('p', { class: 'mute small' }, 'Instagram non pubblica un limite preciso. Se ricevi un avviso, fermati per qualche giorno.')),
