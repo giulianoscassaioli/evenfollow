@@ -30,8 +30,8 @@ The interface is in English and Italian.
 ## Privacy by design
 
 - No server, account, cookies, analytics or third-party code.
-- The report is read in the browser and kept in memory only. Closing or reloading the page erases it.
-- A Content Security Policy blocks the page from sending data anywhere, even if a bug slipped in.
+- The report is read in the browser and kept in memory only. Closing, reloading or leaving the page erases it, including from the browser's Back button.
+- A Content Security Policy and Trusted Types stop injected code from running, and block the page's network requests.
 - Messages and photos inside the export are never opened.
 - Progress can be saved only to a file the user downloads.
 
@@ -42,6 +42,7 @@ Plain JavaScript modules, with no framework, dependencies or bundler.
 | File | Role |
 |---|---|
 | `core.js` | ZIP reader (including ZIP64), JSON and HTML parsers, all calculations. No DOM, no network |
+| `worker.js` | Reads the report in a separate thread that can be stopped |
 | `app.js` | Interface. Text is only inserted as text, never as HTML |
 | `i18n.js` | English and Italian texts |
 | `sw.js` | Offline copy of the app files, never of user data |
@@ -62,9 +63,14 @@ The app was attacked in an isolated Docker container (no network, read-only, lim
 | ZIP bomb with 300 overlapping entries | Froze for over 15 s | Rejected in about 1 s |
 | Crafted HTML causing slow regex matching | Froze for over 15 s | Under 0.1 s |
 | Account with 500,000 followers | Crashed | Works |
+| 140 KB ZIP that expands into millions of empty records | Froze for over 25 s | Page stays responsive, reading is stopped |
+| Back button after leaving the page | Showed the data again | Data is gone |
+| List of 100,000 followers, CPU slowed 4 times | Froze for about 18 s | Opens at once, in steps |
 | Local server | Exposed `.git` and accepted any host name | Serves only the app files |
 
-Script injection through account names, prototype pollution, framing and data exfiltration attempts were blocked, on the live site too. The main cases are covered by automated tests. No app can promise perfect security: a compromised device or browser extension is out of scope.
+Script injection through account names, prototype pollution, framing and data exfiltration attempts were blocked, on the live site too. The main cases are covered by automated tests. The parser also handled about 900,000 random malformed files without an unexpected error.
+
+No app can promise perfect security. A compromised device or browser extension is out of scope. A Content Security Policy also can't stop code that is already running from opening another page or a WebRTC connection, so the main defense is that injected code can't run.
 
 ## Run it locally
 

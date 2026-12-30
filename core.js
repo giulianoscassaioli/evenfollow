@@ -1,7 +1,7 @@
 // Report parsing and calculations. No network access and no DOM.
 const has = Object.hasOwn;
-const MAX_TEXT = 150e6, MAX_INDEX = 50e6, MAX_FILES = 500;
-const HANDLE = /^(?!__proto__$)[A-Za-z0-9._]{1,30}$/;
+const MAX_TEXT = 100e6, MAX_INDEX = 50e6, MAX_FILES = 500;
+const HANDLE = /^(?!__proto__$)[a-z0-9._]{1,30}$/i;
 
 // Followers carry the name in "value", following in "title" with a /_u/ link.
 function handleOf(entry, leaf) {
@@ -233,12 +233,12 @@ export async function splitFiles(fileList) {
 
 export function applyChoices(state, c, now) {
   const next = structuredClone(state), report = next.report;
-  const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([u, t]) => HANDLE.test(u) && Number.isFinite(t) && t > 0 && t <= now));
+  const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([u, t]) => HANDLE.test(u) && Number.isFinite(t) && t > 0 && t <= now).map(([u, t]) => [u.toLowerCase(), t]));
   const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
   for (const k of ['keep', 'skip', 'done']) next[k] = { ...clean(c[k]), ...next[k] };
   if (whole(c.goal, 0, 7500)) next.goal = c.goal;
   if (whole(c.limit, 1, 100)) next.limit = c.limit;
-  if (Array.isArray(c.followers)) next.before = { followers: Object.fromEntries(c.followers.filter(u => typeof u === 'string' && HANDLE.test(u)).map(u => [u, 0])), at: c.at > 0 && c.at <= now ? c.at : now };
+  if (Array.isArray(c.followers)) next.before = { followers: Object.fromEntries(c.followers.filter(u => typeof u === 'string' && HANDLE.test(u)).map(u => [u.toLowerCase(), 0])), at: c.at > 0 && c.at <= now ? c.at : now };
   if (!report) return { state: next, missed: [] };
   next.report = null;
   return applyReport(next, report, report.at);
