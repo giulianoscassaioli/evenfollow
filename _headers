@@ -7,3 +7,5 @@
   Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000
+  NEL: {"report_to":"none","max_age":0}
+  ! Access-Control-Allow-Origin

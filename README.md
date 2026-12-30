@@ -2,6 +2,8 @@
 
 **Find who doesn't follow you back on Instagram, and who you follow but never interact with.** Private, anonymous and free: your data never leaves your device.
 
+**[Try it live](https://evenfollow.pages.dev)**, no report needed: tap *View an example*.
+
 <p>
   <img src="docs/today.png" width="240" alt="Today screen: progress towards the goal and the next account to review">
   <img src="docs/list.png" width="240" alt="List filtered by accounts without interactions">
@@ -21,7 +23,7 @@ EvenFollow reads the official export you can request from Instagram and shows:
 
 It then guides you through one profile at a time, with a daily limit and a goal. It never unfollows for you: automation breaks Instagram's rules and can get accounts blocked.
 
-No report at hand? Tap **View an example**. The interface is in English and Italian.
+The interface is in English and Italian.
 
 ## Privacy by design
 
@@ -51,7 +53,7 @@ A few problems worth a look:
 
 ## Security testing
 
-I attacked the app in an isolated Docker container (no network, read-only, limited memory) and in the browser. Issues found and fixed:
+The app was attacked in an isolated Docker container (no network, read-only, limited memory) and in the browser. Issues found and fixed:
 
 | Attack | Before | Now |
 |---|---|---|
@@ -60,7 +62,7 @@ I attacked the app in an isolated Docker container (no network, read-only, limit
 | Account with 500,000 followers | Crashed | Works |
 | Local server | Exposed `.git` and accepted any host name | Serves only the app files |
 
-Script injection through account names, prototype pollution, framing and data exfiltration attempts were blocked. The main cases are covered by automated tests. No app can promise perfect security: a compromised device or browser extension is out of scope.
+Script injection through account names, prototype pollution, framing and data exfiltration attempts were blocked, on the live site too. The main cases are covered by automated tests. No app can promise perfect security: a compromised device or browser extension is out of scope.
 
 ## Run it locally
 
