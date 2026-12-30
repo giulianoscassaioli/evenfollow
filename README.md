@@ -24,6 +24,10 @@ Windows:
 
     py serve.py
 
+## Pubblicazione
+
+Su Cloudflare Pages: comando `sh build.sh`, cartella `dist`.
+
 ## Test
 
     node --test test/core.test.mjs

@@ -8,3 +8,4 @@ following*.html
 connections/
 .claude/
 igmanager-scelte*.json
+dist/
