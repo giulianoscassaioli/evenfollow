@@ -1,4 +1,4 @@
-import { readReport, applyReport, derive, emptyState, demoReport } from './core.js';
+import { readReport, applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState, demoReport } from './core.js';
 
 const KEY = 'igmanager';
 const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -10,12 +10,19 @@ const since = t => t ? new Date(t * 1000).toLocaleDateString('it-IT', { day: 'nu
 let state = load(), tab = 'oggi', filter = 'open', query = '', selected = new Set(), message = null, busy = false, toastTimer;
 
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.v === 1) return { ...emptyState(), ...s }; } catch { /* dati assenti o illeggibili */ }
+  try { localStorage.removeItem(KEY); } catch { /* resti di versioni precedenti */ }
+  try { const s = JSON.parse(sessionStorage.getItem(KEY)); if (s?.v === 1) return { ...emptyState(), ...s }; } catch { /* dati assenti o illeggibili */ }
   return emptyState();
 }
+// Solo memoria della scheda: serve se il telefono ricarica la pagina mentre sei su Instagram, e sparisce chiudendola.
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
-  catch { message = { error: true, text: 'Il browser non riesce a salvare i dati. Se sei in navigazione privata, apri IGManager in una scheda normale.' }; }
+  try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch { /* si continua in memoria */ }
+}
+function saveChoices() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(exportChoices(state, Date.now()))], { type: 'application/json' }));
+  h('a', { href: url, download: `igmanager-scelte-${new Date().toLocaleDateString('sv-SE')}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast('File creato: la prossima volta caricalo insieme al report');
 }
 function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -61,6 +68,13 @@ const guide = () => h('section', { class: 'card' },
     h('li', {}, 'Quando arriva l’email di Meta, scarica lo ZIP e caricalo qui. Se sono più di uno, selezionali tutti insieme.')),
   h('a', { class: 'btn wide', href: EXPORT_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Apri la pagina di Instagram'));
 
+const privacy = () => h('section', { class: 'card' }, h('h2', {}, 'Privacy'),
+  h('p', {}, 'IGManager non ha account, non usa cookie né statistiche e non invia il report a nessuno. Il file viene letto dal tuo browser.'),
+  h('p', {}, 'Dal report legge solo follower e seguiti. Messaggi, foto e altri dati non vengono aperti.'),
+  h('p', {}, 'Nomi e scelte restano nella memoria della scheda e si cancellano quando la chiudi, o subito con “Cancella tutto”. Nel dispositivo resta solo una copia dell’app per aprirla offline, senza dati tuoi.'),
+  h('p', {}, 'Il servizio che ospita la pagina può registrare dati tecnici come l’indirizzo IP, come ogni sito.'),
+  h('p', { class: 'mute small' }, 'Progetto indipendente, non affiliato, approvato o sponsorizzato da Instagram o Meta.'));
+
 function welcome() {
   return [brand(),
     h('h1', {}, 'Chi segui, ti segue?'),
@@ -68,8 +82,8 @@ function welcome() {
     notice(),
     h('div', { class: 'stack' }, upload('Carica il report'),
       h('button', { class: 'wide', onclick: startDemo }, 'Prova con dati finti')),
-    h('p', { class: 'mute small' }, 'Non serve la password. Il report resta su questo dispositivo.'),
-    guide()];
+    h('p', { class: 'mute small' }, 'Niente password e niente iscrizione. Il report non viene inviato a nessuno e i dati spariscono quando chiudi la scheda.'),
+    guide(), privacy()];
 }
 
 function balance(d) {
@@ -111,6 +125,8 @@ function today(d) {
         h('button', { class: 'quiet', onclick: () => mark('keep', u, `${u}: protetto`) }, 'Tienilo'),
         h('button', { class: 'quiet', onclick: () => mark('skip', u, `${u}: saltato`) }, 'Salta')))));
   out.push(h('p', { class: 'mute small' }, 'Su Instagram tocca “Segui già”, poi “Non seguire più”. IGManager non può farlo al posto tuo e non controlla se l’hai fatto.'));
+  if (d.today || d.keep.length) out.push(h('button', { class: 'wide', onclick: saveChoices }, 'Salva le scelte in un file'),
+    h('p', { class: 'mute small' }, 'Quando chiudi la scheda si cancella tutto. Con questo file riprendi da qui.'));
   if (d.picked.length) out.push(h('button', { class: 'quiet wide', onclick: () => change(() => { state.queue = []; state.opened = null; }) }, 'Torna all’ordine per data'));
   return out;
 }
@@ -145,8 +161,8 @@ function list(d) {
 function news(d) {
   const people = (title, arr, none) => h('section', { class: 'card' }, h('div', { class: 'top' }, h('h2', {}, title), h('span', { class: 'pill' }, fmt(arr.length))),
     arr.length ? h('ul', { class: 'list' }, arr.map(u => h('li', {}, h('label', {}, h('b', {}, u)), h('a', { class: 'btn', href: profile(u), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Apri il profilo di ${u}` }, 'Apri')))) : h('p', { class: 'mute' }, none));
-  if (!state.before) return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, 'Quando carichi un secondo report, qui vedi chi ha smesso di seguirti e chi ha iniziato.'), upload('Carica un nuovo report'), h('p')];
-  return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, `Rispetto al report caricato il ${since(state.before.at / 1000)}.`),
+  if (!state.before) return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, 'Carica un report nuovo insieme al file delle scelte dell’ultima volta: qui vedrai chi ha smesso di seguirti e chi ha iniziato.'), upload('Carica un nuovo report'), h('p')];
+  return [h('h1', {}, 'Cosa è cambiato'), h('p', { class: 'mute' }, `Rispetto alla volta precedente, il ${since(state.before.at / 1000)}.`),
     people('Non ti seguono più', d.lost, 'Nessuno ha smesso di seguirti.'), people('Nuovi follower', d.gained, 'Nessun nuovo follower.'),
     h('p', { class: 'mute small' }, 'Chi ha cambiato nome o disattivato l’account può comparire qui.')];
 }
@@ -164,13 +180,15 @@ function report() {
     onchange: e => { const n = Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || state[key])); state[key] = n; e.target.value = n; save(); toast('Salvato'); } }));
   return [h('h1', {}, 'Report e impostazioni'), notice(),
     h('section', { class: 'card' }, h('h2', {}, state.demo ? 'Dati finti' : `Caricato il ${since(state.report.at / 1000)}`),
-      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano.'), upload('Carica un nuovo report')),
+      h('p', { class: 'mute' }, 'Con un report nuovo i conteggi si aggiornano. Protetti, saltati e tolti restano finché la scheda è aperta.'), upload('Carica un nuovo report')),
     contents(),
     h('section', { class: 'card' }, number('Quanti account vuoi seguire', 'goal', 0, 7500), number('Limite al giorno', 'limit', 1, 100),
       h('p', { class: 'mute small' }, 'Instagram non pubblica un limite preciso. Se ricevi un avviso, fermati per qualche giorno.')),
     guide(),
-    h('section', { class: 'card' }, h('h2', {}, 'I tuoi dati'), h('p', { class: 'mute' }, 'Report e scelte restano in questo browser. Se cancelli i dati del sito, li perdi. I numeri possono differire da quelli del profilo, perché il report può contare account non più disponibili.'),
-      h('button', { class: 'wide', onclick: () => change(() => { state = emptyState(); tab = 'oggi'; message = null; selected.clear(); }, 'Dati cancellati') }, 'Cancella tutto'))];
+    h('section', { class: 'card' }, h('h2', {}, 'I tuoi dati'), h('p', { class: 'mute' }, 'Si cancellano da soli quando chiudi la scheda. Per riprendere un altro giorno salva le scelte in un file e ricaricalo insieme al report. Il file contiene nomi di account: conservalo tu.'),
+      h('p', { class: 'mute small' }, 'I numeri possono differire dal profilo, perché il report può contare account non più disponibili.'),
+      h('button', { class: 'wide', onclick: saveChoices }, 'Salva le scelte in un file'), h('p'),
+      h('button', { class: 'wide', onclick: () => change(() => { state = emptyState(); $('toast').replaceChildren(); tab = 'oggi'; message = null; selected.clear(); }) }, 'Cancella tutto')), privacy()];
 }
 
 const icons = { oggi: 'M5 12l5 5L20 7', lista: 'M4 6h16M4 12h16M4 18h10', novita: 'M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4', report: 'M12 3v12M7 10l5 5 5-5M4 20h16' };
@@ -193,13 +211,17 @@ $('file').addEventListener('change', async e => {
   if (!files.length) return;
   busy = true; message = null; render();
   try {
-    const r = await readReport(files);
-    const { state: next, missed } = applyReport(state.demo ? emptyState() : state, r, Date.now());
+    const { choices, rest } = await splitFiles(files);
+    let next = state.demo ? emptyState() : state, missed = [];
+    const r = rest.length ? await readReport(rest) : next.report;
+    if (choices) ({ state: next, missed } = applyChoices(next, choices, Date.now()));
+    if (rest.length) ({ state: next, missed } = applyReport(next, r, Date.now()));
     state = next; busy = false;
+    if (!r) { message = { text: 'Scelte caricate. Ora carica il report di Instagram.' }; save(); render(); return; }
     if (missed.length) message = { text: `${many(missed.length, 'account che avevi segnato come tolto risulta ancora seguito: è tornato', 'account che avevi segnato come tolti risultano ancora seguiti: sono tornati')} nella lista.` };
     const undated = Object.values(r.following).filter(t => !t).length;
     if (undated) message = { text: `${message ? message.text + ' ' : ''}Non riesco a leggere la data di ${many(undated, 'account', 'account')}: li trovi in fondo alla lista.` };
-    save(); go('oggi'); toast('Report caricato');
+    save(); go('oggi'); toast(rest.length ? 'Report caricato' : 'Scelte caricate');
   } catch (err) { busy = false; message = { error: true, text: err.message }; render(); scrollTo(0, 0); }
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -155,6 +155,36 @@ export function applyReport(state, report, now) {
   return { state: next, missed };
 }
 
+// File facoltativo che l'utente scarica da sé per riprendere un altro giorno.
+export function exportChoices(state, now) {
+  const { keep, skip, done, goal, limit, report } = state;
+  return { app: 'igmanager', v: 1, at: now, keep, skip, done, goal, limit, followers: Object.keys(report.followers) };
+}
+
+export async function splitFiles(fileList) {
+  let choices = null; const rest = [];
+  for (const file of fileList) {
+    if (/\.json$/i.test(file.name) && file.size < 5e6) {
+      try { const j = JSON.parse(await file.text()); if (j?.app === 'igmanager' && j.v === 1) { choices = j; continue; } } catch { /* ci pensa readReport */ }
+    }
+    rest.push(file);
+  }
+  return { choices, rest };
+}
+
+export function applyChoices(state, c, now) {
+  const next = structuredClone(state), report = next.report;
+  const clean = o => Object.fromEntries(Object.entries(o || {}).filter(([u, t]) => HANDLE.test(u) && Number.isFinite(t)));
+  const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  for (const k of ['keep', 'skip', 'done']) next[k] = { ...clean(c[k]), ...next[k] };
+  if (whole(c.goal, 0, 7500)) next.goal = c.goal;
+  if (whole(c.limit, 1, 100)) next.limit = c.limit;
+  if (Array.isArray(c.followers)) next.before = { followers: Object.fromEntries(c.followers.filter(u => typeof u === 'string' && HANDLE.test(u)).map(u => [u, 0])), at: Number(c.at) || now };
+  if (!report) return { state: next, missed: [] };
+  next.report = null;
+  return applyReport(next, report, report.at);
+}
+
 export function derive(state, now) {
   const { followers, following } = state.report;
   const byAge = (a, b) => (following[a] || Infinity) - (following[b] || Infinity) || a.localeCompare(b);

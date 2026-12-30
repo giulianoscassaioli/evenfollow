@@ -3,6 +3,7 @@
 Web app che legge il report ufficiale di Instagram (completo o solo follower, JSON o HTML) e mostra chi non ricambia il segui, dal più vecchio al più nuovo.
 
 - Nessuna password e nessun invio: il report resta nel browser.
+- Nessun salvataggio: i dati spariscono chiudendo la scheda. Le scelte si possono scaricare in un file.
 - Non toglie il segui al posto tuo: apre un profilo alla volta e tiene il conto.
 - Si installa sulla schermata Home e funziona anche offline, se pubblicata in HTTPS.
 

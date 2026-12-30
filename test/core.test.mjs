@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { readReport, sectionOf, parseDate, applyReport, derive, emptyState } from '../core.js';
+import { readReport, sectionOf, parseDate, splitFiles, applyChoices, exportChoices, applyReport, derive, emptyState } from '../core.js';
 
 const er = (u, t) => ({ title: '', string_list_data: [{ href: `https://www.instagram.com/${u}`, value: u, timestamp: t }] });
 const ing = (u, t) => ({ title: u, string_list_data: [{ href: `https://www.instagram.com/_u/${u}`, timestamp: t }] });
@@ -96,4 +96,20 @@ test('legge il report HTML', async () => {
     'following.html': page('<div><h2>Vecchio.1</h2><div><a target="_blank" href="https://www.instagram.com/_u/Vecchio.1">https://www.instagram.com/_u/Vecchio.1</a></div><div>mar 20, 2013 8:05 am</div></div><div><h2>amico</h2><a href="https://www.instagram.com/_u/amico">x</a><div>lug 9, 2014 3:12 pm</div></div>') })]);
   assert.deepEqual(Object.keys(r.followers), ['amico']);
   assert.deepEqual(Object.entries(r.following).map(([u, t]) => [u, day(t)]), [['vecchio.1', '2013-3-20 8:5'], ['amico', '2014-7-9 15:12']]);
+});
+
+test('file delle scelte: andata e ritorno', async () => {
+  const s = applyReport(emptyState(), await readReport([zip(good)]), NOW).state;
+  s.keep.vecchio = NOW; s.done.recente = NOW; s.goal = 7;
+  const file = new File([JSON.stringify(exportChoices(s, NOW))], 'igmanager-scelte.json');
+  const { choices, rest } = await splitFiles([file, zip(good)]);
+  assert.equal(rest.length, 1);
+  const fresh = applyChoices(emptyState(), choices, NOW).state;
+  const next = applyReport(fresh, { followers: { nuova: 300 }, following: { vecchio: 50, recente: 250 } }, NOW).state;
+  const d = derive(next, NOW);
+  assert.deepEqual([d.open, d.keep, d.done, d.lost, next.goal], [[], ['vecchio'], ['recente'], ['amico'], 7]);
+  const late = applyChoices(applyReport(emptyState(), await readReport([zip(good)]), NOW).state, choices, NOW).state;
+  assert.deepEqual(derive(late, NOW).keep, ['vecchio']);
+  const bad = applyChoices(emptyState(), { keep: { '<img>': 1, ok: 'x' }, goal: 'a', limit: 1e9, followers: [1, '<b>'] }, NOW).state;
+  assert.deepEqual([bad.keep, bad.goal, bad.limit, bad.before.followers], [{}, null, 50, {}]);
 });
