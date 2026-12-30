@@ -1,11 +1,11 @@
-import { readReport, applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState, exampleReport } from './core.js';
+import { applyReport, splitFiles, applyChoices, exportChoices, derive, emptyState, exampleReport } from './core.js';
 import { languages, detect } from './i18n.js';
 
 const EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 const $ = id => document.getElementById(id);
 
 // All data lives in these variables only: no cookies, no browser storage, no network.
-let state = emptyState(), tab = 'today', filter = 'open', onlySilent = false, query = '', selected = new Set(), message = null, busy = false, toastTimer;
+let state = emptyState(), tab = 'today', filter = 'open', onlySilent = false, query = '', selected = new Set(), message = null, busy = false, toastTimer, stopReading = null, job = 0;
 let lang = detect(), t = languages[lang];
 
 const locale = () => lang === 'it' ? 'it-IT' : 'en-GB';
@@ -39,6 +39,23 @@ function change(fn, text) {
   if (text) toast(text, () => { state = before; $('toast').replaceChildren(); render(); });
 }
 function go(next) { tab = next; selected.clear(); query = ''; render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); }
+function clearAll() {
+  job++; stopReading?.(); clearTimeout(toastTimer);
+  state = emptyState(); tab = 'today'; filter = 'open'; onlySilent = false; query = ''; selected.clear(); message = null; busy = false;
+  $('toast').replaceChildren(); render();
+}
+// Longer lists are drawn in steps: hundreds of thousands of rows at once would freeze the page.
+const STEP = 500;
+function rowsOf(items, row) {
+  const ul = h('ul', { class: 'list' }), more = h('button', { class: 'wide', onclick: () => add() });
+  let shown = 0;
+  function add() {
+    ul.append(...items.slice(shown, shown += STEP).map(row));
+    if (shown >= items.length) more.remove(); else more.textContent = t.more(fmt(items.length - shown));
+  }
+  add();
+  return shown < items.length ? [ul, more] : [ul];
+}
 function saveChoices() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(exportChoices(state, Date.now()))], { type: 'application/json' }));
   h('a', { href: url, download: `evenfollow-choices-${new Date().toLocaleDateString('sv-SE')}.json` }).click();
@@ -123,13 +140,13 @@ function list(d) {
   };
   function rows() {
     const q = query.trim().toLowerCase().replace(/^@/, ''), found = (filter === 'open' && onlySilent && d.silent ? d.silent : d[filter]).filter(u => u.includes(q));
-    box.replaceChildren(found.length ? h('ul', { class: 'list' }, found.map(u => {
+    box.replaceChildren(...(found.length ? rowsOf(found, u => {
       const date = dateOf(state.report.following[u]), text = h('span', {}, h('b', {}, u), h('small', {}, date ? t.from(date) : t.noDate), filter === 'open' && activityOf(u) && h('small', {}, activityOf(u)));
       return filter === 'open'
         ? h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: selected.has(u), onchange: e => { e.target.checked ? selected.add(u) : selected.delete(u); actions(); } }), text),
             external('', profile(u), t.openShort, { 'aria-label': t.openLabel(u) }))
         : h('li', {}, h('label', {}, text), h('button', { onclick: () => change(() => { delete state[filter][u]; }, t.didBack(u)), 'aria-label': t.backLabel(u) }, t.back));
-    })) : h('p', { class: 'mute' }, q ? t.noneFound : t.noneYet));
+    }) : [h('p', { class: 'mute' }, q ? t.noneFound : t.noneYet)]));
   }
   rows(); actions();
   return [h('h1', {}, t.listTitle), h('p', { class: 'mute' }, t.listText[filter]), search,
@@ -143,7 +160,7 @@ function list(d) {
 function discover(d) {
   const people = (title, users, none, note, dates, when) => h('details', { class: 'card' }, h('summary', {}, h('h2', {}, title), h('span', { class: 'pill' }, fmt(users.length))),
     note && h('p', { class: 'mute small' }, note),
-    users.length ? h('ul', { class: 'list' }, users.map(u => h('li', {}, h('label', {}, h('span', {}, h('b', {}, u), dates?.[u] ? h('small', {}, when(dateOf(dates[u]))) : null)), external('', profile(u), t.openShort, { 'aria-label': t.openLabel(u) })))) : h('p', { class: 'mute' }, none));
+    users.length ? rowsOf(users, u => h('li', {}, h('label', {}, h('span', {}, h('b', {}, u), dates?.[u] ? h('small', {}, when(dateOf(dates[u]))) : null)), external('', profile(u), t.openShort, { 'aria-label': t.openLabel(u) }))) : h('p', { class: 'mute' }, none));
   const r = state.report, extra = [
     d.pending && people(t.pending, d.pending, t.pendingNone, t.pendingNote, r.pending, t.from),
     people(t.fans, d.fans, t.fansNone, t.fansNote, r.followers, t.from),
@@ -169,7 +186,7 @@ function report() {
     guide(),
     h('section', { class: 'card' }, h('h2', {}, t.data), h('p', { class: 'mute' }, t.dataNote), h('p', { class: 'mute small' }, t.countNote),
       h('div', { class: 'stack' }, h('button', { class: 'wide', onclick: saveChoices }, t.save),
-        h('button', { class: 'wide', onclick: () => { state = emptyState(); tab = 'today'; message = null; selected.clear(); $('toast').replaceChildren(); render(); scrollTo(0, 0); } }, t.clear))),
+        h('button', { class: 'wide', onclick: () => { clearAll(); scrollTo(0, 0); } }, t.clear))),
     privacy()];
 }
 
@@ -189,14 +206,35 @@ function render() {
 function startExample() {
   state = applyReport(emptyState(), exampleReport(Date.now()), Date.now()).state; state.example = true; message = null; go('today');
 }
+// Only these two scripts can ever be started, and no text can become HTML (Trusted Types).
+const SCRIPTS = ['worker.js', 'sw.js'];
+const trusted = window.trustedTypes?.createPolicy('evenfollow', { createScriptURL: u => { if (SCRIPTS.includes(u)) return u; throw new TypeError(u); } });
+const script = name => trusted ? trusted.createScriptURL(name) : name;
+
+const READ_LIMIT = 60000;
+function readInWorker(files) {
+  return new Promise((ok, no) => {
+    const worker = new Worker(script('worker.js'), { type: 'module' });
+    const end = (fn, value) => { clearTimeout(timer); worker.terminate(); stopReading = null; fn(value); };
+    const timer = setTimeout(() => end(no, { code: 'tooBig' }), READ_LIMIT);
+    stopReading = () => { clearTimeout(timer); worker.terminate(); stopReading = null; };
+    worker.onmessage = e => e.data.report ? end(ok, e.data.report) : end(no, e.data);
+    worker.onerror = () => end(no, { code: 'unknown' });
+    worker.postMessage(files);
+  });
+}
+
 $('file').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
   if (!files.length) return;
-  busy = true; message = null; render();
+  const mine = ++job;
+  stopReading?.(); busy = true; message = null; render();
   try {
     const { choices, rest } = await splitFiles(files);
+    if (mine !== job) return;
     let next = state.example ? emptyState() : state, missed = [];
-    const r = rest.length ? await readReport(rest) : next.report;
+    const r = rest.length ? await readInWorker(rest) : next.report;
+    if (mine !== job) return;
     if (choices) ({ state: next, missed } = applyChoices(next, choices, Date.now()));
     if (rest.length) ({ state: next, missed } = applyReport(next, r, Date.now()));
     state = next; busy = false;
@@ -205,8 +243,13 @@ $('file').addEventListener('change', async e => {
     const notes = [missed.length && t.missed(fmt(missed.length), missed.length), rest.reduce((n, f) => n + f.size, 0) > 150e6 && t.heavy, undated && t.undated(fmt(undated), undated)].filter(Boolean);
     message = notes.length ? { text: notes.join(' ') } : null;
     go('today'); toast(rest.length ? t.loaded : t.choicesLoaded);
-  } catch (err) { busy = false; message = { error: true, text: (t.errors[err.code] || t.errors.unknown)(err.file) }; render(); scrollTo(0, 0); }
+  } catch (err) {
+    if (mine !== job) return;
+    busy = false; message = { error: true, text: (t.errors[err.code] || t.errors.unknown)(err.file) }; render(); scrollTo(0, 0);
+  }
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Browsers can keep a page in memory and show it again with the Back button: leave nothing behind.
+addEventListener('pagehide', clearAll);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register(script('sw.js')).catch(() => {});
 if (window.top !== window.self) document.body.replaceChildren(t.framed);
 else render();

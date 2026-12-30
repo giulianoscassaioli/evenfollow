@@ -6,7 +6,7 @@ from pathlib import Path
 
 PORT = 8123
 # Serve only the app files, and only to requests for this exact address.
-FILES = {"/", "/index.html", "/style.css", "/app.js", "/core.js", "/i18n.js", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"}
+FILES = {"/", "/index.html", "/style.css", "/app.js", "/core.js", "/worker.js", "/i18n.js", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"}
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 
 

@@ -117,14 +117,17 @@ test('choices file round trip', async () => {
 
 const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 test('privacy: no storage and no network in the code', () => {
-  const code = src('app.js') + src('core.js') + src('i18n.js');
+  const code = src('app.js') + src('core.js') + src('worker.js') + src('i18n.js');
   assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie|caches\.|fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|navigator\.share|innerHTML|insertAdjacentHTML|eval\(|console\./);
   const hosts = [...(code + src('index.html') + src('style.css') + src('sw.js')).matchAll(/https?:\/\/([^/'"`\s)]+)/g)].map(m => m[1]);
   assert.deepEqual([...new Set(hosts)].filter(h => !['www.instagram.com', 'accountscenter.instagram.com', 'www.w3.org'].includes(h) && !h.includes('(')), []);
 });
 test('privacy: the page cannot send data', () => {
   const csp = /Content-Security-Policy" content="([^"]+)"/.exec(src('index.html'))[1];
-  for (const rule of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "script-src 'self'", "base-uri 'none'"]) assert.ok(csp.includes(rule), rule);
+  for (const rule of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "script-src 'self'", "base-uri 'none'", "require-trusted-types-for 'script'"]) {
+    assert.ok(csp.includes(rule), rule);
+    if (!rule.startsWith('connect-src')) assert.ok(src('_headers').includes(rule), `_headers: ${rule}`);
+  }
   assert.match(src('index.html'), /name="referrer" content="no-referrer"/);
   assert.match(src('sw.js'), /ALLOWED\.has/);
 });
@@ -168,11 +171,18 @@ test('security: files crafted to freeze the app', async () => {
   assert.equal(derive(applyReport(emptyState(), { followers: many, following: { x: 1 } }, NOW).state, NOW).followers, 300000);
 });
 test('security: hostile names and choices', async () => {
-  const bad = ['<img src=x onerror=alert(1)>', '../../x', '__proto__', '\u202Eabc'];
+  const bad = ['<img src=x onerror=alert(1)>', '../../x', '__proto__', '__PROTO__', '\u202Eabc'];
   const r = await readReport([zip({ 'followers_1.json': JSON.stringify(['ok', ...bad].map(u => er(u, 1))), 'following.json': JSON.stringify([ing('buono', 1), ...bad.map(u => ing(u, 1))]) })]);
   assert.deepEqual([Object.keys(r.followers), Object.keys(r.following)], [['ok'], ['buono']]);
   const s = applyChoices(emptyState(), JSON.parse('{"keep":{"__proto__":{"rotto":1}},"done":{"futuro":1e300},"at":"<b>"}'), NOW).state;
   assert.deepEqual([s.keep, s.done, {}.rotto, s.keep.rotto], [{}, {}, undefined, undefined]);
+  const upper = applyChoices(emptyState(), { keep: { Anna: 1, __PROTO__: 1 }, followers: ['Bruno', '__PROTO__'] }, NOW).state;
+  assert.deepEqual([Object.keys(upper.keep), Object.keys(upper.before.followers)], [['anna'], ['bruno']]);
+});
+test('privacy: leaving the page clears the data, and hostile files are read in a separate worker', () => {
+  assert.match(src('app.js'), /addEventListener\('pagehide', clearAll\)/);
+  assert.doesNotMatch(src('app.js'), /readReport/);
+  for (const f of ['sw.js', 'build.sh', 'serve.py']) assert.ok(src(f).includes('worker.js'), f);
 });
 
 test('both languages have the same texts', async () => {
